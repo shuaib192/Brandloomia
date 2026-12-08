@@ -1,0 +1,89 @@
+# Code Conventions
+
+Formatting is automatic (Prettier). Most rules are enforced by ESLint and TypeScript. This page covers what tools can't.
+
+## TypeScript
+
+- `strict: true`, `noUncheckedIndexedAccess: true`. No `any` — use `unknown` and narrow.
+- Prefer types inferred from Zod: `type ProductInput = z.infer<typeof ProductInput>`.
+- No default exports except where a framework needs them (Next.js pages/layouts).
+
+## Naming
+
+| Thing | Style | Example |
+|---|---|---|
+| Files | kebab-case | `tenant-context.ts` |
+| React components | PascalCase file + name | `ProductCard.tsx` |
+| Variables, functions | camelCase | `assertWithinLimit` |
+| Types, Zod schemas | PascalCase | `PlanLimits` |
+| Constants | UPPER_SNAKE | `RESERVED_SLUGS` |
+| DB models | PascalCase singular | `OrderItem` |
+| API paths | kebab-case, plural nouns | `/api/shipping-methods/:id` |
+| Env vars | UPPER_SNAKE, prefixed by area | `PAYSTACK_SECRET_KEY` |
+| Requirement refs in code/PRs | PRD ID | `// SHOP-4: status workflow` |
+
+## API design
+
+- JSON over HTTP, REST-style resources under `/api/*` (through `web`) — the API itself serves them without the `/api` prefix.
+- Validate every request body, query and params with Zod (`schemas.ts` in each module).
+- Status codes: `200` OK, `201` created, `204` no content, `400` validation, `401` not logged in, `403` not allowed / plan feature missing, `404` not found **or belongs to another tenant**, `409` conflict, `422` business rule, `429` rate limited.
+- Lists are paginated: `?cursor=<id>&limit=20` → `{ items, nextCursor }`.
+
+### Error shape (always)
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "Human-readable summary",
+    "details": { "fieldErrors": { "price": ["Must be positive"] } }
+  }
+}
+```
+
+Error codes are listed in `packages/shared/src/errors.ts`. The dashboard switches on `code`, never on `message`.
+
+## Module layout (api)
+
+```
+modules/products/
+├── routes.ts      HTTP only: parse, call service, shape response
+├── service.ts     business logic; receives (ctx, input); uses ctx.db (tenant-scoped)
+├── schemas.ts     Zod input/output schemas
+└── products.test.ts
+```
+
+- Services never read `request` directly; they get a `ctx` with `{ db, tenant, user, entitlement, log }`.
+- Every service that creates tenant-limited resources calls `assertWithinLimit`.
+- Every sensitive action writes an `AuditLog` row (see list in [SECURITY.md](../architecture/SECURITY.md)).
+
+## Money
+
+- Always integers in minor units: `priceMinor`, `totalMinor`.
+- Never use floats for money math. Format only at display time.
+- Helpers in `packages/shared/src/money.ts`: `toMinor('1500.50', 'NGN')`, `formatMoney(150050, 'NGN', 'en-NG')`.
+
+## Dates
+
+- Store UTC (`timestamptz`). Display in the tenant's/user's time zone (default `Africa/Lagos`).
+- Cron schedules are written in WAT and documented.
+
+## Logging
+
+- Use the request logger (`ctx.log`), not `console.log`.
+- Log IDs (`tenantId`, `orderId`), not personal data.
+- Levels: `error` (needs action), `warn` (unexpected but handled), `info` (important events), `debug` (local only).
+
+## Frontend
+
+- Server Components by default; add `"use client"` only where needed.
+- Forms: React Hook Form + the **same Zod schema** the API uses.
+- All user-visible strings in dashboard go through the i18n helper (even if v1 is English only) so translation is easy later.
+- Accessibility: every input has a label; buttons have text or `aria-label`; test keyboard navigation.
+
+## Comments
+
+Explain **why**, not what. Link to the doc or requirement when a rule comes from one:
+```ts
+// Accept the order even when over the monthly limit — see PLANS-AND-GATING.md (ordersPerMonth)
+```

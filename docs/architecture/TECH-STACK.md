@@ -1,0 +1,88 @@
+# Tech Stack
+
+Every tool we use, what it's for and why. Items marked **Proposed** are recommendations not yet confirmed by the team. Big decisions have an [ADR](../adr/README.md).
+
+> Pin exact versions in `package.json` and the Dockerfiles, not here. This page records **choices**, not version numbers.
+
+## Core
+
+| Layer | Choice | Status | Why | ADR |
+|---|---|---|---|---|
+| Language | TypeScript (strict) | Decided | One language front to back; shared types | — |
+| Runtime | Node.js (current LTS) | Decided | Stack requirement | — |
+| Package manager | pnpm (workspaces) | Decided | Fast, strict, great monorepo support | [0001](../adr/0001-pnpm-monorepo.md) |
+| Monorepo tasks | Turborepo | Proposed | Cached builds/tests across packages | [0001](../adr/0001-pnpm-monorepo.md) |
+| Web framework | Next.js (App Router) | Decided | SSR/ISR for SEO; React for the dashboard | — |
+| API framework | Fastify | Proposed | Fast, mature, good TypeScript and schema support | — |
+| Database | PostgreSQL | Decided | Relational, JSONB, RLS | [0004](../adr/0004-shared-db-tenant-scoping.md) |
+| ORM | Prisma | Decided | Type safety, reliable migrations | [0002](../adr/0002-prisma-orm.md) |
+| Validation | Zod | Proposed | Shared schemas for API input, forms and JSONB fields | — |
+| Hosting | Own VPS + Docker Compose | Decided | Cost and control | [0003](../adr/0003-self-hosted-vps.md) |
+| Reverse proxy / TLS | Caddy | Proposed | Automatic HTTPS, on-demand TLS for custom domains | [0005](../adr/0005-caddy-on-demand-tls.md) |
+
+## Frontend
+
+| Need | Choice | Status |
+|---|---|---|
+| Styling | Tailwind CSS | Proposed |
+| UI components (dashboard/admin) | shadcn/ui (Radix-based, accessible) | Proposed |
+| Forms | React Hook Form + Zod resolver | Proposed |
+| Data fetching (client) | TanStack Query | Proposed |
+| Rich text (blog, descriptions) | Tiptap (store as JSON, render server-side) | Proposed |
+| Drag-and-drop reorder | dnd-kit | Proposed |
+| Icons | Lucide | Proposed |
+| Images | `next/image` with a custom loader for object storage | Proposed |
+
+## Backend
+
+| Need | Choice | Status |
+|---|---|---|
+| Password hashing | Argon2id | Proposed |
+| Sessions | Database-backed sessions, opaque token in httpOnly cookie | Proposed |
+| Background jobs | pg-boss (job queue in Postgres) — no Redis needed at first | Proposed |
+| Rate limiting | `@fastify/rate-limit` (in-memory while single server; Redis store when scaling out) | Proposed |
+| Email sending | Provider API (see D-4) + React Email for templates | Proposed |
+| PDF invoices | `@react-pdf/renderer` or Playwright HTML→PDF in worker | Proposed |
+| Image processing | sharp (in worker) | Proposed |
+| Encryption of secrets | AES-256-GCM via Node `crypto`, key from env | Proposed |
+| Logging | pino (JSON logs) | Proposed |
+| Error tracking | Sentry | Decided (PRD) |
+
+### Background jobs
+
+pg-boss stores jobs in Postgres, so the stack stays small: **no Redis on day one**. Jobs:
+
+| Job | Trigger |
+|---|---|
+| `email.send` | Any transactional email |
+| `membership.expiry-sweep` | Daily cron 02:00 WAT |
+| `membership.reminders` | Daily cron 09:00 WAT |
+| `media.process-image` | After upload confirmed |
+| `site.revalidate` | After publish |
+| `tenant.hard-delete` | 30 days after soft delete |
+| `domain.recheck` | Hourly for pending custom domains |
+
+If job volume grows a lot, switch to BullMQ + Redis; the job interface in `apps/worker` should hide which queue is used.
+
+## Infrastructure & services
+
+| Need | Choice | Status | Decision ref |
+|---|---|---|---|
+| DNS | Cloudflare (needed for wildcard TLS via DNS challenge) | Proposed | [DOMAINS-AND-TLS.md](./DOMAINS-AND-TLS.md) |
+| Object storage | Cloudflare R2 (S3-compatible) | Proposed | D-5 |
+| Email | Transactional provider | Open | D-4 |
+| Payments | Paystack primary | Open | D-1 |
+| Uptime | UptimeRobot / Better Stack (free tier) | Proposed | — |
+| CI/CD | GitHub Actions → build images → deploy over SSH | Proposed | [DEPLOYMENT.md](../operations/DEPLOYMENT.md) |
+| Container registry | GitHub Container Registry (ghcr.io) | Proposed | — |
+
+## Testing
+
+| Kind | Tool |
+|---|---|
+| Unit / integration | Vitest |
+| API tests against real Postgres | Vitest + Testcontainers (or the Compose `postgres` service in CI) |
+| End-to-end | Playwright |
+| Performance | Lighthouse CI on the three templates |
+
+See [TESTING.md](../engineering/TESTING.md).
