@@ -23,7 +23,8 @@ export const ALLOWED_INTERNAL_IMPORTS = {
 
 // prismaAdmin (BYPASSRLS) — docs/architecture/MULTI-TENANCY.md#platform-level-access
 const ADMIN_DB_IMPORT = '@brandloomia/db/admin';
-const ADMIN_DB_ALLOWED_IN_API = ['src/modules/admin/**', 'src/modules/webhooks/**'];
+// Test code may use it too: isolation tests seed several tenants (TESTING.md).
+const ADMIN_DB_ALLOWED_IN_API = ['src/modules/admin/**', 'src/modules/webhooks/**', 'test/**', 'src/**/*.test.ts'];
 
 function boundaryPattern(workspace) {
   const allowed = [...ALLOWED_INTERNAL_IMPORTS[workspace], 'config'];

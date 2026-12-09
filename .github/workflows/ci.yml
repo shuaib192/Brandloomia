@@ -62,6 +62,18 @@ jobs:
       - name: Create database roles
         run: psql "postgresql://postgres:postgres@localhost:5432/brandloomia" -v ON_ERROR_STOP=1 -f infra/docker/postgres-init/01-roles.sql
 
+      # Order: docs/engineering/TESTING.md#ci-order
       - run: pnpm lint
       - run: pnpm typecheck
+
+      - name: Apply migrations
+        run: pnpm db:migrate
+
+      - name: RLS guard (required)
+        run: pnpm --filter @brandloomia/db check-rls
+
+      # Unit + integration + isolation tests. Each package recreates its own
+      # brandloomia_test_<pkg> database, so this doesn't depend on the step above.
       - run: pnpm test
+
+      - run: pnpm build

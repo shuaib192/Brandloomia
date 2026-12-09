@@ -1,6 +1,13 @@
-// Brandloomia data model — see docs/architecture/DATA-MODEL.md.
-// Every tenant-owned model needs a tenantId and an RLS policy in its migration
-// (docs/architecture/MULTI-TENANCY.md#rls-policy-template).
+// Brandloomia data model — see docs/architecture/DATA-MODEL.md (conventions) and
+// docs/architecture/MULTI-TENANCY.md (isolation).
+//
+// Two kinds of tables:
+//   • Platform tables (no RLS): listed in src/platform-tables.ts. Some carry a tenantId
+//     (Domain, TenantMember, AuditLog) because they're needed before a tenant is known
+//     or span tenants.
+//   • Tenant-owned tables: every other model with a `tenantId`. Each needs, in the same
+//     migration, RLS ENABLE + FORCE and the `tenant_isolation` policy. `pnpm --filter
+//     @brandloomia/db check-rls` fails CI if one is missing.
 
 generator client {
   provider = "prisma-client"
@@ -9,4 +16,153 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ─── Platform ────────────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique // stored lower-cased
+  name            String?
+  passwordHash    String? // Argon2id; null until set (e.g. future OAuth-only users)
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  memberships TenantMember[]
+  sessions    Session[]
+}
+
+// Platform-user sessions (AUTH.md#sessions). Only the SHA-256 hash of the token is stored.
+model Session {
+  id             String   @id @default(uuid()) @db.Uuid
+  tokenHash      String   @unique
+  userId         String   @db.Uuid
+  activeTenantId String?  @db.Uuid // the dashboard's current tenant
+  impersonatedBy String?  @db.Uuid // AdminUser id (ADM-1)
+  userAgent      String?
+  ip             String?
+  expiresAt      DateTime
+  lastSeenAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Tenant {
+  id            String       @id @default(uuid()) @db.Uuid
+  slug          String       @unique
+  name          String
+  status        TenantStatus @default(active)
+  currency      String       @default("NGN") @db.Char(3)
+  defaultLocale String       @default("en")
+  timezone      String       @default("Africa/Lagos")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deletedAt     DateTime?
+
+  members TenantMember[]
+  domains Domain[]
+  site    Site?
+}
+
+enum TenantStatus {
+  active
+  suspended
+  banned
+  deleted
+}
+
+// Platform table (no RLS): needed to list a user's tenants before one is chosen.
+model TenantMember {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @db.Uuid
+  userId      String     @db.Uuid
+  role        MemberRole
+  permissions String[] // staff only (v1.1); see AUTH.md#tenant-staff-permissions
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+}
+
+enum MemberRole {
+  owner
+  staff
+}
+
+// Platform table (no RLS): hostname → tenant, looked up before the tenant is known.
+model Domain {
+  id                String       @id @default(uuid()) @db.Uuid
+  tenantId          String       @db.Uuid
+  host              String       @unique // lower-case, no port
+  type              DomainType
+  status            DomainStatus @default(pending)
+  isPrimary         Boolean      @default(false)
+  verificationToken String? // custom domains (TEN-4, v1.1)
+  verifiedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+enum DomainType {
+  subdomain
+  custom
+}
+
+enum DomainStatus {
+  pending
+  pending_approval
+  verified
+}
+
+// Platform table (no RLS): sensitive actions by owners, admins and the system (SECURITY.md).
+model AuditLog {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String?    @db.Uuid
+  actorType  ActorType
+  actorId    String?    @db.Uuid
+  action     String // e.g. "tenant.created", "admin.impersonation.started"
+  targetType String?
+  targetId   String?
+  metadata   Json       @default("{}")
+  ip         String?
+  createdAt  DateTime   @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([actorType, actorId, createdAt])
+}
+
+enum ActorType {
+  user
+  admin
+  system
+}
+
+// ─── Tenant-owned (RLS) ──────────────────────────────────────────────────────
+
+// One site per tenant. Draft content lives in Page/Section (M1); `liveSnapshot` is what
+// public pages read after Publish (SITE-BUILDER.md#draft-vs-live).
+model Site {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @unique @db.Uuid
+  templateKey  String    @default("classic-business")
+  theme        Json      @default("{}") // Zod: SiteTheme (M1)
+  liveSnapshot Json?
+  publishedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }

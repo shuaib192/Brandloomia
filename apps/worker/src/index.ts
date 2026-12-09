@@ -1,47 +1,53 @@
-import { JOB_NAMES, QUEUE_NAME, type JobName } from '@brandloomia/shared';
-import { Worker, type Job } from 'bullmq';
+import './instrument.js'; // must be first
+import { QUEUE_NAME } from '@brandloomia/shared';
+import * as Sentry from '@sentry/node';
+import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
 import { loadEnv } from './config.js';
+import { createEmailTransport } from './email.js';
+import { handlers, SCHEDULE_TIMEZONE, schedules } from './jobs/index.js';
+import { createProcessor } from './processor.js';
 
 // Background job runner — BullMQ on Redis (ADR-0006).
-// Handlers go in src/jobs/<job-name>.ts and must be idempotent.
 const env = loadEnv();
-const log = pino({ level: env.LOG_LEVEL, base: { app: 'worker' } });
+const log = pino({
+  level: env.LOG_LEVEL,
+  base: { app: 'worker' },
+  redact: { paths: ['*.password', '*.token', '*.secret', 'to', '*.to'], censor: '[redacted]' },
+});
 
+// BullMQ needs maxRetriesPerRequest: null on worker connections.
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
-type JobHandler = (job: Job, logger: typeof log) => Promise<void>;
-
-// Registered handlers by job name. Empty until the first job is built.
-const handlers: Partial<Record<JobName, JobHandler>> = {};
-
-const worker = new Worker(
-  QUEUE_NAME,
-  async (job) => {
-    const handler = handlers[job.name as JobName];
-    if (!handler) throw new Error(`No handler registered for job "${job.name}"`);
-    await handler(job, log.child({ jobId: job.id, job: job.name }));
-  },
-  // BullMQ needs maxRetriesPerRequest: null on worker connections.
-  { connection },
-);
+const worker = new Worker(QUEUE_NAME, createProcessor({ log, email: createEmailTransport(env, log) }), {
+  connection,
+  concurrency: env.WORKER_CONCURRENCY,
+});
 
 worker.on('ready', () => {
-  log.info({ queue: QUEUE_NAME, knownJobs: JOB_NAMES.length }, 'worker ready');
+  log.info({ queue: QUEUE_NAME, handlers: Object.keys(handlers), email: env.EMAIL_PROVIDER }, 'worker ready');
 });
 worker.on('failed', (job, err) => {
-  log.error({ err, jobId: job?.id, job: job?.name }, 'job failed');
+  const final = job ? job.attemptsMade >= (job.opts.attempts ?? 1) : true;
+  log.error({ err, jobId: job?.id, job: job?.name, attempt: job?.attemptsMade, final }, 'job failed');
+  if (final) Sentry.captureException(err, { tags: { job: job?.name } });
 });
 worker.on('error', (err) => {
   log.error({ err }, 'worker error');
 });
 
+// Register repeatable jobs (idempotent: upsert by name).
+const scheduler = new Queue(QUEUE_NAME, { connection });
+for (const { name, pattern } of schedules) {
+  await scheduler.upsertJobScheduler(name, { pattern, tz: SCHEDULE_TIMEZONE }, { name, data: {} });
+  log.info({ job: name, pattern, tz: SCHEDULE_TIMEZONE }, 'schedule registered');
+}
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     log.info({ signal }, 'shutting down');
-    void worker
-      .close()
+    void Promise.all([worker.close(), scheduler.close()])
       .then(() => connection.quit())
       .then(() => process.exit(0));
   });

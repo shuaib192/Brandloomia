@@ -13,14 +13,20 @@
       "development": "./src/admin.ts",
       "types": "./dist/admin.d.ts",
       "default": "./dist/admin.js"
+    },
+    "./testing": {
+      "development": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "generate": "prisma generate",
+    "generate": "prisma generate && tsx scripts/generate-tenant-models.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
+    "check-rls": "tsx --env-file-if-exists=../../.env scripts/check-rls.ts",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
     "migrate:reset": "prisma migrate reset",
@@ -29,6 +35,7 @@
   },
   "dependencies": {
     "@brandloomia/shared": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1"
   },
   "devDependencies": {

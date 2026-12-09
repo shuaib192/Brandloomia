@@ -7,6 +7,10 @@ const Env = z.object({
   APP_ENV: z.enum(['development', 'staging', 'production']).optional(),
   API_PORT: z.coerce.number().int().positive().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  // Platform root domain, with port in dev (e.g. "localhost:3000", "brandloomia.com").
+  ROOT_DOMAIN: z.string().min(1).default('localhost:3000'),
+  SENTRY_DSN: z.url().optional(),
+  RELEASE: z.string().optional(),
 });
 
 export type Env = z.infer<typeof Env> & {

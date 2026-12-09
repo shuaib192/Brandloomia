@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   'BUSINESS_RULE',
   'RATE_LIMITED',
   'INTERNAL_ERROR',
+  'SERVICE_UNAVAILABLE',
 ] as const;
 
 export const ErrorCode = z.enum(ERROR_CODES);

@@ -84,7 +84,8 @@ export function forTenant(tenantId: string) {
 }
 ```
 
-- `TENANT_MODELS` is generated from the schema (every model with a `tenantId` field) so it can't go out of date.
+- `TENANT_MODELS` is generated from the schema (every model with a `tenantId` field, minus the platform tables below) by `packages/db/scripts/generate-tenant-models.ts` during `pnpm generate`, so it can't go out of date.
+- **Platform tables with a `tenantId`** — `Domain`, `TenantMember`, `AuditLog` — are deliberately *not* RLS-scoped ([DATA-MODEL.md](./DATA-MODEL.md#entity-groups)): they're read before a tenant is known or span tenants. They're listed in `packages/db/src/platform-tables.ts`; adding to that list is a security decision that needs review.
 - On `create`, services still set `tenantId` explicitly; RLS's `WITH CHECK` rejects a wrong one.
 - For multi-step work, use an interactive transaction that sets `app.tenant_id` once at the start.
 
@@ -93,7 +94,7 @@ export function forTenant(tenantId: string) {
 Some code legitimately works across tenants: admin panel, membership expiry job, platform analytics, and the platform billing webhook (it finds the invoice by reference before the tenant is known). It uses a **separate client** (`prismaAdmin`) that connects as a database role with `BYPASSRLS`. Rules:
 
 - `apps/admin` (Next.js) never touches the database. Its endpoints live in `apps/api/src/modules/admin/`, behind admin-session auth (AUTH-6).
-- `prismaAdmin` is importable only from `apps/api/src/modules/admin/**`, the platform webhook handler in `apps/api/src/modules/webhooks/**`, and `apps/worker` (enforced by an ESLint `no-restricted-imports` rule).
+- `prismaAdmin` is importable only from `apps/api/src/modules/admin/**`, the platform webhook handler in `apps/api/src/modules/webhooks/**`, `apps/worker`, and test code (to seed tenants A and B) — enforced by an ESLint `no-restricted-imports` rule.
 - Use it for the cross-tenant lookup only. Once the tenant is known, switch to `forTenant(tenantId)` for the rest of the work.
 - Every write through it creates an `AuditLog` row.
 
@@ -120,15 +121,19 @@ ALTER TABLE "Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Product" FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY tenant_isolation ON "Product"
-  USING      ("tenantId" = current_setting('app.tenant_id', TRUE)::uuid)
-  WITH CHECK ("tenantId" = current_setting('app.tenant_id', TRUE)::uuid);
+  USING      ("tenantId" = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
+  WITH CHECK ("tenantId" = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 ```
 
-If `app.tenant_id` isn't set, `current_setting(..., TRUE)` returns `NULL`, the comparison is never true, and **no rows are visible**. Failing closed is what we want.
+If `app.tenant_id` isn't set, the expression is `NULL`, the comparison is never true, and **no rows are visible**. Failing closed is what we want.
+
+> **Why `NULLIF`:** after a pooled connection has run a transaction with `set_config('app.tenant_id', …, TRUE)`, Postgres keeps the setting defined on that connection with the value `''` (not `NULL`). Without `NULLIF`, an unscoped query on that connection fails with `invalid input syntax for type uuid: ""` instead of returning no rows. Found by `packages/db/test/rls.int.test.ts`.
 
 ### CI guard
 
-A script in `packages/db/scripts/check-rls.ts` queries `pg_policies` and `information_schema.columns` and fails the build if any table with a `tenantId` column lacks RLS or the policy.
+A script in `packages/db/scripts/check-rls.ts` (`pnpm --filter @brandloomia/db check-rls`) queries `pg_policies` and `information_schema.columns` and fails the build if any table with a `tenantId` column (other than the platform tables) lacks RLS, isn't **forced**, or lacks a `tenant_isolation` policy with both `USING` and `WITH CHECK` on `app.tenant_id`. It also fails if the generated `TENANT_MODELS` list and the database disagree, or if `brandloomia_app` can bypass RLS.
+
+Table grants for the app and admin roles live in the first Prisma migration (so every database the migrations run against gets them); the roles themselves are cluster-level and created outside migrations (`infra/docker/postgres-init/01-roles.sql` for dev/CI). `AuditLog` is append-only: the app and admin roles have no `UPDATE`/`DELETE` on it.
 
 ---
 
@@ -146,7 +151,7 @@ Required tests (run in CI on every PR), using two seeded tenants A and B:
 | Storefront on A's host requests B's product slug | 404 |
 | Customer of A logs in on B's host | Fails (customers are per tenant) |
 
-See [TESTING.md](../engineering/TESTING.md#tenant-isolation-tests).
+See [TESTING.md](../engineering/TESTING.md#tenant-isolation-tests). Implemented so far: `packages/db/test/rls.int.test.ts` (forTenant/RLS for every tenant model) and `apps/api/test/isolation/` (tenant resolution from Host and session).
 
 ---
 

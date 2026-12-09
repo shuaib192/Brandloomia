@@ -55,7 +55,10 @@ modules/products/
 └── products.test.ts
 ```
 
-- Services never read `request` directly; they get a `ctx` with `{ db, tenant, user, entitlement, log }`.
+- Services never read `request` directly; they get a `ctx` with `{ db, tenant, user, entitlement, log }` from `serviceContext(request)` (`apps/api/src/lib/context.ts`). `ctx.db` is `forTenant(tenant.id)`.
+- Protect routes with the preHandlers in `apps/api/src/plugins/guards.ts`: `requireUser`, `requireTenant`, `requireMember`, `requireOwner`, `requirePermission('site.edit')`.
+- Throw `new AppError('NOT_FOUND', '…')` (`apps/api/src/lib/errors.ts`) for expected failures; the error handler maps the code to the status and error shape.
+- Background work: `enqueue('email.send', payload)` (`apps/api/src/lib/queue.ts`) **after** the transaction commits; payloads are validated against `JobPayloads` in `packages/shared`.
 - Every service that creates tenant-limited resources calls `assertWithinLimit`.
 - Every sensitive action writes an `AuditLog` row (see list in [SECURITY.md](../architecture/SECURITY.md)).
 

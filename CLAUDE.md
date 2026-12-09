@@ -26,7 +26,7 @@ TypeScript (strict, `noUncheckedIndexedAccess`), Node LTS, pnpm workspaces + Tur
 - On create, still set `tenantId` explicitly. For multi-step work, use an interactive transaction that sets `app.tenant_id` once.
 - Every new tenant-owned table's migration must enable **and force** RLS and add the `tenant_isolation` policy (USING + WITH CHECK). `check-rls.ts` must pass.
 - Another tenant's resource returns **404** (not 403). An unknown or inactive host returns 404 without saying why.
-- New tenant-data endpoints need isolation tests using tenants A and B (see MULTI-TENANCY.md §4).
+- New tenant-data endpoints need isolation tests using tenants A and B (see MULTI-TENANCY.md §4). A new tenant-owned model also needs an entry in `TENANT_MODEL_FIXTURES` (`packages/db/src/testing.ts`). Never add to `PLATFORM_TABLES_WITH_TENANT_ID` without asking me.
 
 ## Payments: rules that are never broken (docs/architecture/PAYMENTS.md)
 1. Never trust a client-side "payment successful". Only a verified webhook **plus** a server-side `verifyPayment` changes state.

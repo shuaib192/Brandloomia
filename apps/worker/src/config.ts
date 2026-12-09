@@ -1,9 +1,24 @@
 import { z } from 'zod';
 
-const Env = z.object({
-  REDIS_URL: z.url(),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-});
+const Env = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    APP_ENV: z.enum(['development', 'staging', 'production']).optional(),
+    REDIS_URL: z.url(),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+    // Email (EMAIL_PROVIDER=console prints to the log; smtp sends, e.g. to Mailpit locally).
+    EMAIL_PROVIDER: z.enum(['console', 'smtp']).default('console'),
+    EMAIL_FROM: z.string().min(3).default('Brandloomia <no-reply@brandloomia.local>'),
+    SMTP_HOST: z.string().default('localhost'),
+    SMTP_PORT: z.coerce.number().int().positive().default(1025),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASSWORD: z.string().optional(),
+    SMTP_SECURE: z.stringbool().default(false),
+    SENTRY_DSN: z.url().optional(),
+    RELEASE: z.string().optional(),
+  });
+
 export type Env = z.infer<typeof Env>;
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {

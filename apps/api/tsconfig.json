@@ -1,5 +1,12 @@
 {
   "extends": "@brandloomia/config/tsconfig/node.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "." },
-  "include": ["src", "*.config.ts"]
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "include": [
+    "src",
+    "test",
+    "*.config.ts"
+  ]
 }

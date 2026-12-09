@@ -15,7 +15,7 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Web framework | Next.js (App Router) | Decided | SSR/ISR for SEO; React for the dashboard | — |
 | API framework | Fastify | Decided | Fast, mature, good TypeScript and schema support | — |
 | Database | PostgreSQL | Decided | Relational, JSONB, RLS | [0004](../adr/0004-shared-db-tenant-scoping.md) |
-| ORM | Prisma | Decided | Type safety, reliable migrations | [0002](../adr/0002-prisma-orm.md) |
+| ORM | Prisma (+ `@prisma/adapter-pg` driver adapter, required by Prisma 7) | Decided | Type safety, reliable migrations | [0002](../adr/0002-prisma-orm.md) |
 | Validation | Zod | Decided | Shared schemas for API input, forms and JSONB fields | — |
 | Hosting | Own VPS + Docker Compose | Decided | Cost and control | [0003](../adr/0003-self-hosted-vps.md) |
 | Reverse proxy / TLS | Caddy | Decided | Automatic HTTPS, on-demand TLS for custom domains | [0005](../adr/0005-caddy-on-demand-tls.md) |
@@ -38,11 +38,11 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Need | Choice | Status |
 |---|---|---|
 | Password hashing | Argon2id | Proposed |
-| Sessions | Database-backed sessions, opaque token in httpOnly cookie | Proposed |
+| Sessions | Database-backed sessions, opaque token in httpOnly cookie (`@fastify/cookie`) | Decided |
 | Background jobs | BullMQ on Redis ([ADR-0006](../adr/0006-bullmq-redis-jobs.md)) | Decided |
 | Redis client | ioredis (required by BullMQ 6; one client per worker with `maxRetriesPerRequest: null`) | Decided |
 | Rate limiting | `@fastify/rate-limit` (in-memory while single server; Redis store when scaling out) | Proposed |
-| Email sending | Provider API (see D-4) + React Email for templates | Proposed |
+| Email sending | `nodemailer` over SMTP from the worker (Mailpit locally; production provider per D-4) + React Email for templates | Decided (transport); provider Open |
 | PDF invoices | `@react-pdf/renderer` or Playwright HTML→PDF in worker | Proposed |
 | Image processing | sharp (in worker) | Proposed |
 | Encryption of secrets | AES-256-GCM via Node `crypto`, key from env | Proposed |

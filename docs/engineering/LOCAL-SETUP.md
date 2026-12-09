@@ -44,7 +44,7 @@ Fill in at least:
 | `ROOT_DOMAIN` | `localhost:3000` |
 | `SESSION_SECRET` | any long random string (`openssl rand -hex 32`) |
 | `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`) |
-| `EMAIL_PROVIDER` | `console` (prints emails to the terminal) |
+| `EMAIL_PROVIDER` | `console` (logs that an email was sent), or `smtp` to deliver to Mailpit and read it at http://localhost:8025 |
 | `STORAGE_*` | not needed yet (see note below) |
 | `PAYSTACK_SECRET_KEY` | your **test** key (optional until you work on billing) |
 
@@ -90,7 +90,8 @@ Seeded logins are printed at the end of `pnpm db:seed`.
 | `pnpm --filter @brandloomia/web dev` | Run one app |
 | `pnpm build` | Build all apps |
 | `pnpm lint` / `pnpm typecheck` | Lint / type-check everything |
-| `pnpm test` | Unit + integration tests |
+| `pnpm test` | Unit + integration + isolation tests (needs `pnpm services:up`; uses separate `*_test_*` databases) |
+| `pnpm --filter @brandloomia/db check-rls` | Fail if any tenant table lacks forced RLS + policy |
 | `pnpm test:e2e` | Playwright end-to-end tests |
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:new <name>` | Create a migration after editing `schema.prisma` |

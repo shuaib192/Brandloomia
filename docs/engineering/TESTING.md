@@ -24,14 +24,15 @@
 ## Rules
 
 - Integration tests use a **real Postgres** (the CI service container), not mocks, so RLS is actually exercised.
-- Each test file gets a fresh schema or wraps each test in a rolled-back transaction.
+- Each package's tests run against their own database, `<db>_test_<package>` (e.g. `brandloomia_test_api`), which is dropped, recreated and migrated once per `pnpm test` run (`prepareTestDatabase` in `@brandloomia/db/testing`). Files in a package run one at a time and create their own uniquely named tenants. Tests never touch the dev database. API tests use Redis DB 15, so test jobs never reach the dev worker.
+- `pnpm test` therefore needs the dev services running (`pnpm services:up`); CI provides Postgres and Redis service containers.
 - Tests connect as `brandloomia_app` (the restricted role), just like production.
 - External services (gateways, email, storage) are replaced with fakes in `apps/api/test/fakes/`.
 - A bug fix comes with a test that fails without the fix.
 
 ## Tenant isolation tests
 
-Seed: tenants **A** and **B**, each with one of every tenant-owned model, an owner each, a customer each.
+Seed: tenants **A** and **B**, each with one of every tenant-owned model, an owner each, a customer each. Use `createTenantFixture()` from `@brandloomia/db/testing`; it creates one row per model from `TENANT_MODEL_FIXTURES`, which is typed against the generated model list. **Adding a tenant-owned model without a fixture is a type error**, so the isolation suite can't silently skip it.
 
 For every tenant-owned resource route, generated from a list so new routes can't be forgotten:
 
