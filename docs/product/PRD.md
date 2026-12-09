@@ -116,7 +116,7 @@ Requirements are grouped by module. Each has a stable ID. The **Release** column
 | BILL-4 | Invoices (PDF) and receipts; email delivery. | v1 |
 | BILL-5 | Coupons/discount codes for plan purchases. | v1.1 |
 | BILL-6 | Admin can manually create/assign memberships (e.g. bank transfer customers). | v1 |
-| BILL-7 | Platform commission tracking on tenant transactions (only if the commission model is adopted — see [OPEN-DECISIONS.md](./OPEN-DECISIONS.md)). | v1.1 |
+| BILL-7 | Platform commission on tenant transactions, taken through Paystack split payments at the plan's `commissionBps` and recorded per payment ([ADR-0007](../adr/0007-paystack-split-payments.md)). | v1 |
 | BILL-8 | Lifetime plans. | Not planned until pricing is decided |
 
 ### 5.4 Website Builder (Template-Driven)
@@ -147,7 +147,7 @@ Requirements are grouped by module. Each has a stable ID. The **Release** column
 | SHOP-6 | Shipping methods and flat/zone-based charges. | v1 |
 | SHOP-7 | Customer accounts, order history; wishlists in v1.1. | v1 |
 | SHOP-8 | Product reviews. | v1.1 |
-| SHOP-9 | Tenant connects their own gateway account (v1). Platform-collected payments with commission only if decided. | v1 |
+| SHOP-9 | Tenant adds a settlement bank account; we create their Paystack subaccount. Customers pay through the platform Paystack account and Paystack splits the payment ([ADR-0007](../adr/0007-paystack-split-payments.md)). | v1 |
 | SHOP-10 | Order notification emails to tenant and customer. | v1 |
 
 ### 5.6 Bookings (Hotel / Rooms) — v1.1+
@@ -254,7 +254,7 @@ Tenant (id, slug, name, status, currency, logoUrl, primaryColor, ...)
   │         └─< Section (id, tenantId, pageId, type, order, visible, data JSONB)
   ├─< Domain (id, tenantId, host, type[subdomain|custom], status, verifiedAt)
   ├─< Membership (id, tenantId, planId, status, startsAt, expiresAt, gateway, gatewayRef)
-  ├─< TenantGateway (id, tenantId, provider, credentialsEncrypted, enabled)
+  ├─ TenantPayoutAccount (id, tenantId, bankCode, accountNumber, accountName, paystackSubaccountCode, status)
   ├─< Customer (id, tenantId, email, passwordHash?, name)
   ├─ Product / Category / Variant / ProductImage
   ├─ Order / OrderItem / Payment / ShippingMethod
@@ -303,7 +303,7 @@ Full detail: [PLANS-AND-GATING.md](../architecture/PLANS-AND-GATING.md).
 Full detail: [PAYMENTS.md](../architecture/PAYMENTS.md).
 
 - **Platform billing** (tenant pays Brandloomia): primary gateway **to be confirmed** (proposal: Paystack, because Stripe may not be available to a Nigeria-registered business). Flutterwave as a second option; Stripe/PayPal for international customers if available to the company's entity.
-- **Tenant commerce** (end customer pays tenant): v1 = tenant connects their own gateway account. Platform-collected with commission = pending decision.
+- **Tenant commerce** (end customer pays tenant): collected through the platform Paystack account with split payments to the tenant's subaccount; commission per plan; we never hold tenant funds (D-2, [ADR-0007](../adr/0007-paystack-split-payments.md)).
 - Webhooks verified by signature, processed idempotently, reconciled via provider references. Never trust client-side "success".
 - All money stored as integers in minor units with a currency code.
 

@@ -64,7 +64,7 @@ Fill in target dates once you know how many hours per week each person has:
 - Cart, checkout (guest + customer), customer accounts & order history (SHOP-3, SHOP-7, AUTH-8)
 - Orders + status workflow + emails (SHOP-4, SHOP-10)
 - Shipping methods: flat and zones (SHOP-6)
-- Tenant gateway connection, encrypted credentials, per-tenant webhooks (SHOP-9)
+- Tenant payout account: bank verification + Paystack subaccount; split checkout via `/webhooks/paystack` (SHOP-9, ADR-0007)
 - Cookie consent (PRIV-4), tenant deletion (PRIV-2)
 - Security review against [SECURITY.md](../architecture/SECURITY.md) checklist
 - Full [MVP acceptance checklist](./MVP-SCOPE.md#acceptance-criteria)
@@ -87,7 +87,6 @@ Prioritize based on what early customers ask for. Candidate list:
 - Google OAuth (AUTH-4)
 - Data export, customer deletion (PRIV-1, PRIV-3)
 - Marketing-site CMS, email template editor (ADM-5, ADM-6)
-- Platform commission (BILL-7) — only if D-2 says yes
 
 ---
 

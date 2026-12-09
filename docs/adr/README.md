@@ -27,6 +27,7 @@ Don't write one for small, easy-to-change choices (a lint rule, a UI library for
 | [0004](./0004-shared-db-tenant-scoping.md) | Shared database with tenantId scoping + RLS | Accepted |
 | [0005](./0005-caddy-on-demand-tls.md) | Caddy with on-demand TLS for custom domains | Accepted |
 | [0006](./0006-bullmq-redis-jobs.md) | BullMQ on Redis for background jobs | Accepted |
+| [0007](./0007-paystack-split-payments.md) | Tenant sales via Paystack split payments | Accepted |
 
 ## Template
 

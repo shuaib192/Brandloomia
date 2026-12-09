@@ -5,7 +5,7 @@ Questions that block or shape work. Each has an owner, a deadline (the milestone
 | ID | Question | Blocks | Owner | Status |
 |---|---|---|---|---|
 | D-1 | Which payment provider is primary for platform billing? | M0 end | Both | **Open** |
-| D-2 | Commission model for tenant sales | M3 | Product | **Open** |
+| D-2 | Commission model for tenant sales | M3 | Product | **Decided** — split payments ([ADR-0007](../adr/0007-paystack-split-payments.md)) |
 | D-3 | Plan tiers, prices and limits | M1 start | Product | **Open** |
 | D-4 | Email provider | M0 | Eng | **Open** |
 | D-5 | Object storage provider | M1 | Eng | **Open** |
@@ -40,9 +40,9 @@ Questions that block or shape work. Each has an owner, a deadline (the milestone
 | B. Split payments | Customer pays via platform gateway; provider splits automatically (e.g. Paystack subaccounts). | Medium: onboarding tenants as subaccounts, refunds, reporting |
 | C. Platform collects, pays out later | Platform holds funds and does payouts. | High: likely needs licensing/legal review, payout ops, disputes |
 
-**Recommendation:** A for v1. Reconsider B in v1.1 if there's demand. Avoid C.
+**Recommendation (original):** A for v1. Reconsider B in v1.1 if there's demand. Avoid C.
 
-**Decision:** _____ **Date:** _____
+**Decision:** **B — split payments.** Brandloomia collects all tenant payments through the platform's Paystack account. Each tenant has a Paystack subaccount (their settlement bank account + our commission from `Plan.commissionBps`). Tenants never connect their own gateways and we never hold tenant funds. Customers pay by card, bank transfer or USSD; every order is matched by its own reference. Dedicated virtual accounts per tenant are deferred to v1.1. See [ADR-0007](../adr/0007-paystack-split-payments.md). **Date:** 2026-12-09
 
 ---
 

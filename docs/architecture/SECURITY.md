@@ -20,7 +20,7 @@ The biggest risks for a multi-tenant builder, in order:
 
 ### Payments
 - Verified webhooks + server-side verification only; idempotent processing. → [PAYMENTS.md](./PAYMENTS.md)
-- Gateway secrets encrypted with AES-256-GCM; key in env, not in the database or repo.
+- Platform Paystack keys and admin TOTP secrets encrypted with AES-256-GCM; key in env, not in the database or repo. Tenants have no gateway secrets (ADR-0007).
 - Secrets never returned to any client.
 
 ### Tenant-generated content

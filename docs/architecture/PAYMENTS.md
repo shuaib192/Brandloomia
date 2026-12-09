@@ -1,19 +1,19 @@
 # Payments
 
-There are two separate money flows. Keep them separate in code too.
+There are two money flows. Both go through **Brandloomia's own Paystack account** ([ADR-0007](../adr/0007-paystack-split-payments.md)), but keep them separate in code.
 
-| Flow | Who pays whom | Gateway credentials | v1 |
+| Flow | Who pays whom | How the money moves | v1 |
 |---|---|---|---|
-| **Platform billing** | Tenant → Brandloomia (subscriptions) | Brandloomia's own account (env/admin-managed) | ✓ |
-| **Tenant commerce** | End customer → Tenant (orders) | The **tenant's** gateway account (`TenantGateway`) | ✓ |
+| **Platform billing** | Tenant → Brandloomia (subscriptions) | Platform Paystack account | ✓ |
+| **Tenant commerce** | End customer → Tenant (orders; later bookings, donations, courses) | Platform Paystack account with a **split** to the tenant's **subaccount**. Paystack settles the tenant's share directly to the tenant's bank. | ✓ |
 
-> **Blocking decisions:** primary provider ([D-1](../product/OPEN-DECISIONS.md#d-1--primary-payment-provider-for-platform-billing)) and commission model ([D-2](../product/OPEN-DECISIONS.md#d-2--commission-model-for-tenant-sales)). This doc assumes the recommendations: **Paystack primary, tenant-direct payments, no commission in v1.**
+> **Decided:** D-2 = split payments via Paystack subaccounts. Tenants never connect their own gateways, and we never hold tenant funds. **Still Open:** [D-1](../product/OPEN-DECISIONS.md#d-1--primary-payment-provider-for-platform-billing) has no recorded decision, although ADR-0007 assumes Paystack.
 
 ---
 
 ## Gateway abstraction
 
-All providers implement one interface in `apps/api/src/payments/`:
+Providers implement one interface in `apps/api/src/payments/`. Today only Paystack is implemented; the interface keeps a second provider possible later.
 
 ```ts
 export interface PaymentGateway {
@@ -26,6 +26,7 @@ export interface PaymentGateway {
     reference: string;          // our own unique reference
     callbackUrl: string;
     metadata: Record<string, string>;
+    subaccount?: string;        // tenant commerce: TenantPayoutAccount.paystackSubaccountCode
   }): Promise<{ redirectUrl: string; providerRef?: string }>;
 
   verifyPayment(reference: string): Promise<{
@@ -33,6 +34,9 @@ export interface PaymentGateway {
     amountMinor: number;
     currency: string;
     providerRef: string;
+    channel: string;
+    feesMinor: number;
+    split?: { commissionMinor: number; tenantAmountMinor: number };
     raw: unknown;
   }>;
 
@@ -41,7 +45,7 @@ export interface PaymentGateway {
 }
 ```
 
-A factory returns the right implementation: `gatewayFor(provider, credentials)`. Platform billing passes platform credentials; tenant commerce passes the decrypted `TenantGateway` credentials.
+The gateway always uses the **platform** Paystack keys. They're admin-managed (ADM-3), stored encrypted in `PlatformSetting`, or taken from env. There are no tenant credentials.
 
 ---
 
@@ -63,31 +67,69 @@ A factory returns the right implementation: `gatewayFor(provider, credentials)`.
 
 ### Renewals
 
-Proposed for v1: **manual renewal** with reminders (simplest, works with every gateway and card/transfer/USSD). Automatic recurring charges (e.g. Paystack Subscriptions) can come later and must still be driven by webhooks.
+Proposed for v1: **manual renewal** with reminders. It's the simplest option and works with card, transfer and USSD. Automatic recurring charges (e.g. Paystack Subscriptions) can come later and must still be driven by webhooks.
 
 ### Bank transfer / offline payment
 
-Admin assigns a membership manually (BILL-6) and attaches a note/reference. Logged in `AuditLog`.
+The admin assigns a membership manually (BILL-6) and attaches a note or reference (`Membership.source = admin`). This is logged in `AuditLog`.
+
+---
+
+## Tenant payout onboarding
+
+Before a tenant can sell, they add a settlement bank account:
+
+```
+1. Dashboard: tenant picks a bank (Paystack bank list) and enters an account number
+2. api: Paystack "resolve account" → accountName (shown to the tenant to confirm)
+3. api: create the Paystack subaccount (business name, bank, account number,
+   percentage_charge = Plan.commissionBps / 100)
+   → store TenantPayoutAccount(status=verified, paystackSubaccountCode, verifiedAt)
+4. Changing the bank account updates the same subaccount; a plan change updates its percentage
+```
+
+- Checkout returns **422** until the tenant's `TenantPayoutAccount` is `verified`. The storefront shows "This store isn't accepting payments yet"; the error code is added with the checkout module.
+- Only owners can view or change payout details (owner-only, AUTH.md). Write an `AuditLog` row on every change.
+- The dashboard shows the account number masked to its last 4 digits.
 
 ---
 
 ## Tenant commerce flow
 
 ```
-1. Tenant connects gateway in dashboard: provider + public key + secret key
-   → api validates keys with a test call → encrypts secret → stores TenantGateway
-   → shows the tenant the webhook URL to paste into their gateway dashboard:
-     https://api-hooks.brandloomia.com/webhooks/tenant/<tenantId>/paystack
-2. Customer checkout: POST /api/storefront/checkout (tenant from Host)
+1. Customer checkout: POST /api/storefront/checkout (tenant from Host)
    → re-price the cart from the database (never trust client prices)
    → reserve nothing yet; create Order(pending, reference=BL-ORD-<uuid>)
-   → gateway (tenant credentials).initializePayment → redirect
-3. Webhook → load TenantGateway for that tenantId → verify signature with tenant secret
-   → dedupe → verifyPayment → in one transaction:
-       Order → paid; Payment row; decrement stock with a check (stock >= qty)
-   → if stock check fails: mark order `paid_needs_attention`, notify tenant (refund manually)
+   → gateway.initializePayment({ ..., subaccount: tenant's subaccount code }) → redirect
+   → customer pays by card, bank transfer or USSD on Paystack's page
+2. Paystack → POST /webhooks/paystack (the same route as billing)
+   → verify signature → store WebhookEvent → if duplicate, return 200 and stop
+   → route by reference prefix: BL-SUB → billing, BL-ORD → orders,
+     BL-BKG → bookings, BL-DON → donations
+   → find the order by reference (prismaAdmin), set WebhookEvent.tenantId,
+     then switch to forTenant(order.tenantId)
+   → verifyPayment(reference) → in one transaction:
+       Order → paid; Payment row (amount, commission, fee, tenant share);
+       decrement stock with a check (stock >= qty)
+   → if the stock check fails: mark the order `paid_needs_attention` and notify the tenant
    → enqueue order emails
 ```
+
+### Payment rows
+
+`Payment` stores what Paystack verified:
+
+- `amountMinor`: what the customer paid.
+- `commissionMinor`: our share.
+- `providerFeeMinor`: Paystack's fee.
+- `tenantAmountMinor`: what settles to the tenant.
+- `channel`: how the customer paid.
+
+A payment links to at most one order, booking or donation (enforced by a CHECK). It may link to **none**: in v1.1, transfers into a tenant's dedicated virtual account can arrive without our reference. Those are stored as unmatched payments for the tenant to reconcile, without schema changes.
+
+### Settlements
+
+Paystack pays tenants on its settlement schedule. Settlement webhooks or a daily sync job create `Settlement` rows and link the payments they cover (`Payment.settlementId`). The dashboard shows these as payouts.
 
 ---
 
@@ -95,9 +137,9 @@ Admin assigns a membership manually (BILL-6) and attaches a note/reference. Logg
 
 1. **Never** trust a client-side "payment successful". Only a verified webhook **plus** a server-side `verifyPayment` changes state.
 2. **Idempotency:** `WebhookEvent` has a unique `(provider, eventId)`; `Payment` has a unique `(provider, providerRef)`. Re-delivered webhooks do nothing.
-3. **Amounts are integers** in minor units. Compare the verified amount and currency to what we expected; mismatch → don't fulfil, alert.
+3. **Amounts are integers** in minor units. Compare the verified amount and currency to what we expected; on a mismatch, don't fulfil and raise an alert.
 4. **Raw body for signatures:** the webhook route must receive the raw request body (configure Fastify's content parser for these routes).
-5. **Secrets are encrypted at rest** (`TenantGateway.credentialsEncrypted`, AES-256-GCM, key from `ENCRYPTION_KEY` env) and **never** sent back to the browser. The dashboard shows only the last 4 characters.
+5. **Secrets are encrypted at rest.** The platform Paystack keys (`PlatformSetting.valueEncrypted`) and admin TOTP secrets use AES-256-GCM with the key from the `ENCRYPTION_KEY` env var. They are **never** sent back to the browser. The admin UI shows only the last 4 characters. Bank account numbers are not secrets, but they are shown masked.
 6. **Webhooks respond fast** (< 5 s). Do slow work in jobs.
 7. **Log** every webhook (without secrets) for debugging and disputes.
 
@@ -105,20 +147,24 @@ Admin assigns a membership manually (BILL-6) and attaches a note/reference. Logg
 
 ## Currency
 
-- Each tenant has one store currency (`Tenant.currency`, default `NGN`) — see [D-9](../product/OPEN-DECISIONS.md#d-9--tenant-currency-model).
+- Each tenant has one store currency (`Tenant.currency`, default `NGN`). See [D-9](../product/OPEN-DECISIONS.md#d-9--tenant-currency-model). The subaccount must settle in that currency.
 - Store `amountMinor` + `currency` on every price, order, payment and invoice.
 - Format for display with `Intl.NumberFormat` in the tenant's locale.
 
 ---
 
-## Refunds (v1)
+## Refunds
 
-Tenants refund in their gateway dashboard. A `refund` webhook (if the provider sends one) marks the order `refunded`; otherwise the tenant marks it manually. In-app refunds come later.
+Refunds go through the **platform** Paystack account, and Paystack recovers the amount from the tenant's future settlements.
+
+- **v1:** the tenant requests a refund in the dashboard. We create a `Refund` (pending) and call the Paystack refund API. The `refund.processed` / `refund.failed` webhooks update it, and the order becomes `refunded` when the full amount is refunded.
+- **Who can refund:** the owner only. Refunds move money, so staff can't be granted this (AUTH.md).
+- **Audit:** every refund is written to `AuditLog`.
 
 ---
 
 ## Testing payments
 
-- Use each provider's **test mode** keys in development and staging.
-- Expose webhooks locally with a tunnel (e.g. Cloudflare Tunnel or ngrok) — see [LOCAL-SETUP.md](../engineering/LOCAL-SETUP.md#testing-webhooks-locally).
+- Use Paystack **test mode** keys in development and staging. Test subaccounts can be created with Paystack's test bank accounts.
+- Expose webhooks locally with a tunnel (e.g. Cloudflare Tunnel or ngrok). See [LOCAL-SETUP.md](../engineering/LOCAL-SETUP.md#testing-webhooks-locally).
 - Automated tests use recorded webhook payloads and a fake gateway implementation.

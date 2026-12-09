@@ -56,7 +56,7 @@ After 10 failed logins on one account, require a reset email or a 30-minute wait
 
 - Admin clicks "Impersonate" → a reason is required → creates a short-lived (30 min) user session marked `impersonatedBy = adminId`.
 - Dashboard shows a red banner "You are viewing as … — End".
-- While impersonating: **no** password/email changes, no payments, no gateway credential views.
+- While impersonating: **no** password/email changes, no payments, no payout account views or changes.
 - Start and end are written to `AuditLog`.
 
 ---
@@ -68,7 +68,7 @@ After 10 failed logins on one account, require a reset email or a 30-minute wait
 | Role | Scope |
 |---|---|
 | `platform_admin` | Everything, via admin app |
-| `tenant_owner` | Everything in their tenant, incl. billing, gateways, staff, domains, deleting the tenant |
+| `tenant_owner` | Everything in their tenant, incl. billing, payout account, staff, domains, deleting the tenant |
 | `tenant_staff` | Only what their permissions allow (v1.1) |
 
 ### Tenant staff permissions
@@ -85,7 +85,7 @@ Stored as a string array on `TenantMember.permissions`.
 | `orders.manage` | Change order status, add notes |
 | `analytics.view` | Tenant analytics |
 
-**Owner-only** (never grantable): billing, plan changes, payment gateways, domains, staff management, tenant deletion, data export.
+**Owner-only** (never grantable): billing, plan changes, payout account, refunds, domains, staff management, tenant deletion, data export.
 
 Check in route handlers:
 

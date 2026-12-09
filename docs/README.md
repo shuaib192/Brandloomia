@@ -61,7 +61,9 @@ docs/
     ├── 0002-prisma-orm.md
     ├── 0003-self-hosted-vps.md
     ├── 0004-shared-db-tenant-scoping.md
-    └── 0005-caddy-on-demand-tls.md
+    ├── 0005-caddy-on-demand-tls.md
+    ├── 0006-bullmq-redis-jobs.md
+    └── 0007-paystack-split-payments.md
 ```
 
 ---

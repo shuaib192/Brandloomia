@@ -36,7 +36,7 @@ TypeScript (strict, `noUncheckedIndexedAccess`), Node LTS, pnpm workspaces + Tur
 5. Gateway secrets are encrypted at rest (AES-256-GCM, `ENCRYPTION_KEY`) and **never** returned to the browser. Show only the last 4 characters.
 6. Webhooks respond in < 5 s. Do slow work in BullMQ jobs.
 7. Log every webhook, without secrets.
-- Webhook paths: platform billing `/webhooks/paystack`, tenant commerce `/webhooks/tenant/:tenantId/:provider`.
+- All Paystack webhooks (billing and tenant sales) hit `/webhooks/paystack`; route by our reference prefix. Tenants sell through Paystack split payments, with no tenant gateways or secrets (ADR-0007).
 - Jobs: IDs-only payloads, idempotent handlers, enqueue after the DB transaction commits.
 - Also: re-price carts from the DB and never trust client prices. Decrement stock only on paid, with a `stock >= qty` check.
 
@@ -69,6 +69,9 @@ apps/api/src/modules/<name>/
 
 ## Definition of done
 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`, and all must pass before saying a task is done. If any fail or can't run, say so and show the output.
+
+## Git
+- Never add a `Co-Authored-By: Claude` (or any Claude attribution) trailer to commit messages. Turned off in `.claude/settings.json` (`attribution.commit: ""`).
 
 ## Secrets
 - Never commit `.env`, keys, gateway credentials or any secret. Keep `.env.example` up to date with placeholder values only.

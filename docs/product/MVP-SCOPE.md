@@ -8,7 +8,7 @@ Adding something to v1 requires both partners to agree **and** something of simi
 
 ## The one-sentence MVP
 
-> A business owner can sign up, pick a template, build pages from sections, publish to `{slug}.brandloomia.com`, pay for a plan, and sell products to customers using their own payment gateway.
+> A business owner can sign up, pick a template, build pages from sections, publish to `{slug}.brandloomia.com`, pay for a plan, and sell products to customers, paid through Brandloomia's Paystack account and settled to their own bank account.
 
 ---
 
@@ -34,7 +34,7 @@ Adding something to v1 requires both partners to agree **and** something of simi
 | Bookings | Out | Out | **In** | Large: availability, calendars |
 | Courses (LMS) | Out | Out | **In** | Largest: video, quizzes, progress |
 | Push notifications | Out | Out | **In** | |
-| Platform commission | Out | Depends on D-2 | — | |
+| Platform commission | **In** | — | — | Paystack split payments (D-2, ADR-0007) |
 
 ---
 
@@ -71,7 +71,7 @@ The MVP is done when **every box is checked on staging and production**:
 - [ ] Admin can create a tenant and manually assign a plan.
 
 ### Shop
-- [ ] Product → cart → checkout → paid order works with a tenant-connected gateway in test mode, as guest and as a logged-in customer.
+- [ ] Product → cart → checkout → paid order works through a tenant's Paystack subaccount (split payment) in test mode, as guest and as a logged-in customer.
 - [ ] Stock decrements on payment, not on cart add; overselling is prevented.
 - [ ] Tenant and customer receive order emails branded with the tenant's logo and color.
 

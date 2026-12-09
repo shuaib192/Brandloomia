@@ -23,57 +23,96 @@ The schema lives in `packages/db/prisma/schema.prisma`. This page explains the *
 
 ## Entity groups
 
+Every module in the PRD has its tables, including v1.1 and v2 modules. Tables for later releases exist so the model is settled early; the API for them ships in their milestone ([MVP-SCOPE.md](../product/MVP-SCOPE.md)).
+
 ### Platform (not tenant-scoped, no RLS)
 
 | Model | Purpose |
 |---|---|
-| `User` | Platform login: owners, staff, admins |
-| `Session` | Login sessions (hashed token, expiry, user agent, IP) |
-| `AdminUser` | Admin accounts (separate from `User`) with 2FA secret |
-| `Plan` | Plan definitions: price, term, trial, `features`, `limits` |
+| `User`, `UserToken`, `Session` | Platform login: owners and staff; verification/reset tokens; sessions (hashed token) |
+| `PushSubscription` | Web-push endpoints for dashboard users (NOT-3, v2) |
+| `AdminUser`, `AdminSession` | Admin accounts (separate from `User`) with encrypted TOTP secret and recovery codes; 12 h sessions with a 2FA step |
+| `Plan` | Plan definitions: price, term, trial, `features`, `limits`, `commissionBps` |
+| `PlatformCoupon` | Discount codes for plan purchases (BILL-5, v1.1) |
 | `Tenant` | The business account itself |
 | `TenantMember` | Links `User` ↔ `Tenant` with a role and permissions |
 | `Domain` | Hostnames → tenant (needed *before* tenant is known, so not RLS-scoped) |
-| `AuditLog` | Sensitive actions by admins/owners |
-| `WebhookEvent` | Received gateway events, for idempotency |
-| `PlatformSetting` | Key/value platform settings |
+| `SlugRedirect` | Old slug → tenant for 90 days after a rename (read before the tenant is known) |
+| `AuditLog` | Sensitive actions by admins/owners/system (append-only) |
+| `WebhookEvent` | Received Paystack events, for idempotency and debugging; `tenantId` nullable (null for platform billing) |
+| `PlatformSetting` | Key/value platform settings; secrets in `valueEncrypted` |
+| `EmailTemplate`, `TranslationString` | Editable platform emails and UI strings (ADM-6, v1.1) |
+| `MarketingPost`, `MarketingTestimonial`, `MarketingFaq`, `MarketingPartner` | Marketing-site content (ADM-5, v1.1) |
+
+Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `AuditLog`, `SlugRedirect`, `WebhookEvent`) are listed in `packages/db/src/platform-tables.ts`. Adding to that list is a security decision.
 
 ### Tenant-owned (scoped + RLS)
 
-| Group | Models |
-|---|---|
-| Billing | `Membership`, `SubscriptionInvoice`, `TenantGateway` |
-| Site | `Site`, `Page`, `Section`, `Menu`, `MenuItem`, `MediaAsset`, `SlugRedirect` |
-| Content | `Post`, `PostCategory`, `PortfolioItem`, `PortfolioCategory`, `Service`, `Testimonial`, `TeamMember`, `Faq` |
-| Shop | `Category`, `Product`, `ProductImage`, `Variant`, `Customer`, `CustomerSession`, `Cart`, `CartItem`, `Order`, `OrderItem`, `Payment`, `ShippingZone`, `ShippingMethod` |
-| Analytics | `PageViewDaily` (aggregated counts per page per day) |
-| Later | `Coupon`, `Review`, `Wishlist`, `VCard`, `DonationCause`, `Donation`, `Room…`, `Course…` |
+| Group | Models | Release |
+|---|---|---|
+| Billing | `Membership`, `SubscriptionInvoice` | v1 |
+| Money (ADR-0007) | `TenantPayoutAccount`, `Payment`, `Refund`, `Settlement` | v1 |
+| Site | `Site`, `Page`, `Section`, `Menu`, `MenuItem`, `MediaAsset`, `ContactMessage` | v1 |
+| | `SiteVersion` | v1.1 |
+| Content | `Post`, `PostCategory`, `PortfolioItem`, `PortfolioCategory`, `PortfolioImage`, `Service`, `Testimonial`, `TeamMember`, `Faq` | v1 |
+| Shop | `Category`, `Product`, `ProductImage`, `Variant`, `Customer`, `CustomerSession`, `CustomerToken`, `CustomerAddress`, `Cart`, `CartItem`, `Order`, `OrderItem`, `OrderEvent`, `ShippingZone`, `ShippingMethod` | v1 |
+| | `Coupon`, `CouponRedemption`, `Review`, `WishlistItem` | v1.1 |
+| Analytics | `PageViewDaily` (aggregated counts per path per day) | v1 |
+| vCards | `VCard` | v1.1 |
+| Donations | `DonationCategory`, `DonationCause`, `Donation`, `DonationSettings` | v1.1 |
+| Bookings | `RoomType`, `RoomTypeImage`, `Amenity`, `RoomTypeAmenity`, `Room`, `Booking` | v2 |
+| Courses | `CourseCategory`, `Instructor`, `Course`, `CourseModule`, `Lesson`, `Quiz`, `QuizQuestion`, `CourseEnrollment`, `LessonProgress`, `QuizAttempt` | v2 |
+
+Not modelled yet: `StaffInvitation` (AUTH-9, v1.1). It is accepted before a tenant is known, so where it lives is an open security decision.
 
 ---
 
-## Relationship diagram (v1)
+## Relationship diagram
 
 ```
-User ─< TenantMember >─ Tenant ─┬─ Site ─< Page ─< Section
-                                ├─< Domain
-                                ├─< Membership >─ Plan
-                                ├─< SubscriptionInvoice
-                                ├─< TenantGateway
+User ─< TenantMember >─ Tenant ─┬─ Site ─┬─< Page ─< Section
+                                │        ├─< Menu ─< MenuItem
+                                │        └─< SiteVersion
+                                ├─< Domain, SlugRedirect
+                                ├─< Membership >─ Plan ─< SubscriptionInvoice
+                                ├─ TenantPayoutAccount (Paystack subaccount)
                                 ├─< MediaAsset
-                                ├─< Menu ─< MenuItem
                                 ├─< Post >─ PostCategory
+                                ├─< PortfolioItem ─< PortfolioImage
                                 ├─< Category ─< Category (parent/child = subcategory)
                                 ├─< Product ─┬─< Variant
                                 │            └─< ProductImage
-                                ├─< Customer ─< Order ─┬─< OrderItem
-                                │                      └─< Payment
+                                ├─< Customer ─┬─< Order ─┬─< OrderItem
+                                │             │          ├─< OrderEvent
+                                │             │          └─< Payment ─< Refund
+                                │             ├─< Booking >─ Room >─ RoomType
+                                │             ├─< Donation >─ DonationCause
+                                │             └─< CourseEnrollment >─ Course ─< CourseModule ─< Lesson ─ Quiz
+                                ├─< Settlement ─< Payment
                                 └─< ShippingZone ─< ShippingMethod
 ```
 
 Notes:
 - **Subcategories** are `Category` rows with `parentId` set (one level deep in v1). The plan limits count top-level and child categories separately.
-- **Draft vs live:** `Section` rows are the draft. Publishing writes a **snapshot** (`Site.liveSnapshot JSONB` or a `SiteVersion` table) that public pages read. See [SITE-BUILDER.md](./SITE-BUILDER.md#draft-vs-live).
-- **Order items snapshot** the product name, variant, unit price and currency at purchase time, so editing a product later doesn't change old orders.
+- **Draft vs live:** `Section` rows are the draft. Publishing writes `Site.liveSnapshot`, which public pages read (plus a `SiteVersion` row in v1.1). See [SITE-BUILDER.md](./SITE-BUILDER.md#draft-vs-live).
+- **Order items snapshot** the product name, variant, unit price and currency at purchase time, so editing a product later doesn't change old orders. Course purchases are orders too (`OrderItem.courseId`); paying creates the `CourseEnrollment`.
+- **Payments:** one `Payment` pays for at most one order, booking or donation, or for none (an unmatched transfer, ADR-0007).
+- **Media references** (`coverImageId`, `photoId`, …) are plain `MediaAsset` ids without a foreign key, like the ids inside `Section.data`. Assets are soft-deleted with an undo window. Gallery join tables (`ProductImage`, `PortfolioImage`, `RoomTypeImage`) do have foreign keys.
+- **Translations (SITE-7, v1.1):** content tables have a `translations` JSON column holding `{ [locale]: fields }` for the one extra language.
+- **Cross-tenant references:** RLS stops reading and writing another tenant's rows. Foreign keys alone don't check that a referenced id belongs to the same tenant, so services load referenced rows through `ctx.db` first (or `connect` through it) and get a 404 for another tenant's id.
+
+### Constraints in SQL
+
+Prisma can't express these, so they live in migration `20261209190000_full_data_model` and are tested in `packages/db/test/constraints.int.test.ts`:
+
+| Constraint | Why |
+|---|---|
+| `Booking_room_no_overlap`: exclusion on `(roomId, daterange(checkIn, checkOut, '[)'))` for `pending`/`confirmed`/`checked_in` (needs `btree_gist`) | BOOK-2: no double booking |
+| `stock >= 0` on `Product` and `Variant` | Backstop for the paid-only stock decrement |
+| Money columns `>= 0`; quantities `> 0`; refunds and donations `> 0` | PAYMENTS.md rule 3 |
+| `Payment`: at most one of order/booking/donation | One payment, one thing paid for |
+| `Review`: exactly one of product/room type/course; rating 1–5 | |
+| `Plan.commissionBps` 0–10000; percentages 0–100 | |
 
 ---
 
@@ -178,6 +217,7 @@ model Plan {
   trialDays  Int      @default(0)
   features   Json     // Zod: PlanFeatures
   limits     Json     // Zod: PlanLimits
+  commissionBps Int   @default(0) // commission on tenant sales (ADR-0007)
   isPublic   Boolean  @default(true)
   isActive   Boolean  @default(true)
 }

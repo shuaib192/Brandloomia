@@ -3,11 +3,21 @@
 //
 // Two kinds of tables:
 //   • Platform tables (no RLS): listed in src/platform-tables.ts. Some carry a tenantId
-//     (Domain, TenantMember, AuditLog) because they're needed before a tenant is known
-//     or span tenants.
+//     (Domain, TenantMember, AuditLog, SlugRedirect, WebhookEvent) because they're needed
+//     before a tenant is known or span tenants.
 //   • Tenant-owned tables: every other model with a `tenantId`. Each needs, in the same
 //     migration, RLS ENABLE + FORCE and the `tenant_isolation` policy. `pnpm --filter
 //     @brandloomia/db check-rls` fails CI if one is missing.
+//
+// Conventions (DATA-MODEL.md#conventions): UUID keys; money = integer `*Minor` + `currency`;
+// `tenantId` first in composite indexes/uniques; JSON columns are validated with Zod before
+// write. Media references (`*ImageId`, `logoId`, …) are plain MediaAsset ids without a foreign
+// key — the same as ids inside Section.data — because assets are soft-deleted with an undo
+// window (MEDIA-STORAGE.md#deletion). Join tables that *are* the media (ProductImage, …) do
+// have a foreign key.
+//
+// Constraints Prisma can't express (CHECKs, the booking exclusion constraint) live in the
+// migration SQL; see 20261209190000_full_data_model.
 
 generator client {
   provider = "prisma-client"
@@ -18,7 +28,9 @@ datasource db {
   provider = "postgresql"
 }
 
-// ─── Platform ────────────────────────────────────────────────────────────────
+// ═══ Platform ════════════════════════════════════════════════════════════════
+
+// ─── Platform users & sessions ───────────────────────────────────────────────
 
 model User {
   id                String    @id @default(uuid()) @db.Uuid
@@ -33,9 +45,10 @@ model User {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  memberships TenantMember[]
-  sessions    Session[]
-  tokens      UserToken[]
+  memberships       TenantMember[]
+  sessions          Session[]
+  tokens            UserToken[]
+  pushSubscriptions PushSubscription[]
 }
 
 // Single-use email verification / password reset tokens. Only the SHA-256 hash is stored.
@@ -77,21 +90,208 @@ model Session {
   @@index([expiresAt])
 }
 
-model Tenant {
-  id            String       @id @default(uuid()) @db.Uuid
-  slug          String       @unique
-  name          String
-  status        TenantStatus @default(active)
-  currency      String       @default("NGN") @db.Char(3)
-  defaultLocale String       @default("en")
-  timezone      String       @default("Africa/Lagos")
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  deletedAt     DateTime?
+// Web-push subscriptions for dashboard users (NOT-3, v2).
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  members TenantMember[]
-  domains Domain[]
-  site    Site?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─── Platform admins (AUTH-6) ────────────────────────────────────────────────
+
+// Separate from User: separate app, separate cookie, TOTP 2FA required.
+model AdminUser {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique // lower-cased
+  name                String
+  passwordHash        String // Argon2id
+  // TOTP secret, AES-256-GCM encrypted with ENCRYPTION_KEY (SECURITY.md). Null until enrolled;
+  // an admin without 2FA can only reach the enrolment screen.
+  totpSecretEncrypted String?
+  totpEnabledAt       DateTime?
+  recoveryCodeHashes  String[] // SHA-256 of single-use recovery codes
+  isActive            Boolean   @default(true)
+  failedLoginCount    Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  passwordChangedAt   DateTime?
+  createdById         String?   @db.Uuid // AdminUser who created this one; null for the seed admin
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  sessions AdminSession[]
+}
+
+// 12-hour admin sessions (AUTH.md#sessions). `twoFactorVerifiedAt` is null between the
+// password step and the TOTP step; such a session can only call the 2FA endpoints.
+model AdminSession {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tokenHash           String    @unique
+  adminUserId         String    @db.Uuid
+  twoFactorVerifiedAt DateTime?
+  userAgent           String?
+  ip                  String?
+  expiresAt           DateTime
+  lastSeenAt          DateTime  @default(now())
+  createdAt           DateTime  @default(now())
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+}
+
+// ─── Plans (PLANS-AND-GATING.md) ─────────────────────────────────────────────
+
+model Plan {
+  id            String   @id @default(uuid()) @db.Uuid
+  key           String   @unique // "starter", "business"
+  name          String
+  description   String?
+  priceMinor    Int
+  currency      String   @db.Char(3)
+  term          PlanTerm
+  trialDays     Int      @default(0)
+  features      Json // Zod: PlanFeatures
+  limits        Json // Zod: PlanLimits
+  // Platform commission on tenant sales, in basis points (250 = 2.5%). Sent to Paystack as the
+  // subaccount's percentage charge (ADR-0007).
+  commissionBps Int      @default(0)
+  isPublic      Boolean  @default(true)
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  memberships Membership[]
+  invoices    SubscriptionInvoice[]
+}
+
+enum PlanTerm {
+  monthly
+  yearly
+}
+
+// Discount codes for plan purchases (BILL-5, v1.1). Tenant shop coupons are `Coupon`.
+model PlatformCoupon {
+  id             String     @id @default(uuid()) @db.Uuid
+  code           String     @unique // upper-cased
+  type           CouponType
+  // percent → basis points (1000 = 10%); fixed → minor units in `currency`
+  value          Int
+  currency       String?    @db.Char(3)
+  planKeys       String[] // empty = every plan
+  maxRedemptions Int?
+  redeemedCount  Int        @default(0)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  isActive       Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  invoices SubscriptionInvoice[]
+}
+
+// ─── Tenants & routing ───────────────────────────────────────────────────────
+
+model Tenant {
+  id                    String       @id @default(uuid()) @db.Uuid
+  slug                  String       @unique
+  name                  String
+  status                TenantStatus @default(active)
+  currency              String       @default("NGN") @db.Char(3) // D-9 (Open)
+  defaultLocale         String       @default("en")
+  timezone              String       @default("Africa/Lagos")
+  onboardingCompletedAt DateTime? // TEN-2
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  deletedAt             DateTime?
+  purgeAfter            DateTime? // PRIV-2: deletedAt + 30 days, then a job hard-deletes
+
+  members       TenantMember[]
+  domains       Domain[]
+  slugRedirects SlugRedirect[]
+
+  // billing & money
+  memberships         Membership[]
+  invoices            SubscriptionInvoice[]
+  payoutAccount       TenantPayoutAccount?
+  payments            Payment[]
+  refunds             Refund[]
+  settlements         Settlement[]
+  // site
+  site                Site?
+  siteVersions        SiteVersion[]
+  pages               Page[]
+  sections            Section[]
+  menus               Menu[]
+  menuItems           MenuItem[]
+  mediaAssets         MediaAsset[]
+  contactMessages     ContactMessage[]
+  pageViews           PageViewDaily[]
+  // content
+  postCategories      PostCategory[]
+  posts               Post[]
+  portfolioCategories PortfolioCategory[]
+  portfolioItems      PortfolioItem[]
+  portfolioImages     PortfolioImage[]
+  services            Service[]
+  testimonials        Testimonial[]
+  teamMembers         TeamMember[]
+  faqs                Faq[]
+  // shop
+  categories          Category[]
+  products            Product[]
+  productImages       ProductImage[]
+  variants            Variant[]
+  customers           Customer[]
+  customerSessions    CustomerSession[]
+  customerTokens      CustomerToken[]
+  customerAddresses   CustomerAddress[]
+  carts               Cart[]
+  cartItems           CartItem[]
+  orders              Order[]
+  orderItems          OrderItem[]
+  orderEvents         OrderEvent[]
+  shippingZones       ShippingZone[]
+  shippingMethods     ShippingMethod[]
+  coupons             Coupon[]
+  couponRedemptions   CouponRedemption[]
+  reviews             Review[]
+  wishlistItems       WishlistItem[]
+  // vCards, donations
+  vCards              VCard[]
+  donationCategories  DonationCategory[]
+  donationCauses      DonationCause[]
+  donations           Donation[]
+  donationSettings    DonationSettings?
+  // bookings
+  roomTypes           RoomType[]
+  roomTypeImages      RoomTypeImage[]
+  amenities           Amenity[]
+  roomTypeAmenities   RoomTypeAmenity[]
+  rooms               Room[]
+  bookings            Booking[]
+  // courses
+  courseCategories    CourseCategory[]
+  instructors         Instructor[]
+  courses             Course[]
+  courseModules       CourseModule[]
+  lessons             Lesson[]
+  quizzes             Quiz[]
+  quizQuestions       QuizQuestion[]
+  courseEnrollments   CourseEnrollment[]
+  lessonProgress      LessonProgress[]
+  quizAttempts        QuizAttempt[]
 }
 
 enum TenantStatus {
@@ -152,6 +352,22 @@ enum DomainStatus {
   verified
 }
 
+// Platform table (no RLS): old slug → tenant after a rename (TEN-3, DOMAINS-AND-TLS.md).
+// Read by the host resolver before the tenant is known; blocks the slug for 90 days.
+model SlugRedirect {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  slug      String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([expiresAt])
+}
+
 // Platform table (no RLS): sensitive actions by owners, admins and the system (SECURITY.md).
 model AuditLog {
   id         String    @id @default(uuid()) @db.Uuid
@@ -175,19 +391,1766 @@ enum ActorType {
   system
 }
 
-// ─── Tenant-owned (RLS) ──────────────────────────────────────────────────────
+// ─── Webhooks & platform settings ────────────────────────────────────────────
 
-// One site per tenant. Draft content lives in Page/Section (M1); `liveSnapshot` is what
-// public pages read after Publish (SITE-BUILDER.md#draft-vs-live).
-model Site {
-  id           String    @id @default(uuid()) @db.Uuid
-  tenantId     String    @unique @db.Uuid
-  templateKey  String    @default("classic-business")
-  theme        Json      @default("{}") // Zod: SiteTheme (M1)
-  liveSnapshot Json?
+// Platform table (no RLS): every received gateway event, for idempotency and debugging
+// (PAYMENTS.md rules 2 and 7). All Paystack events arrive at /webhooks/paystack; `tenantId`
+// is filled in once our reference resolves to an order/booking/donation, and stays null for
+// platform-billing events.
+model WebhookEvent {
+  id             String          @id @default(uuid()) @db.Uuid
+  provider       PaymentProvider
+  eventId        String // provider's event id, or a hash of the body when it has none
+  eventType      String
+  tenantId       String?         @db.Uuid
+  reference      String? // our reference (BL-ORD-…, BL-SUB-…), when present
+  signatureValid Boolean
+  status         WebhookStatus   @default(received)
+  payload        Json // body with secrets/card data stripped
+  error          String?
+  processedAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([provider, eventId])
+  @@index([tenantId, createdAt])
+  @@index([reference])
+  @@index([status, createdAt])
+}
+
+enum WebhookStatus {
+  received
+  processed
+  ignored
+  failed
+}
+
+// Key/value platform settings (ADM-3 gateway keys, ADM-7 marketing SEO, …). Secrets go in
+// `valueEncrypted` (AES-256-GCM, ENCRYPTION_KEY) and are never returned to the browser.
+model PlatformSetting {
+  id             String   @id @default(uuid()) @db.Uuid
+  key            String   @unique
+  value          Json?
+  valueEncrypted String?
+  isSecret       Boolean  @default(false)
+  updatedById    String?  @db.Uuid // AdminUser
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ─── Platform content (ADM-5, ADM-6 — v1.1) ──────────────────────────────────
+
+// Editable platform emails. Code falls back to built-in templates when no row exists.
+model EmailTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String // "auth.verify-email", "order.confirmation", …
+  locale    String   @default("en")
+  subject   String
+  body      Json // Zod: EmailTemplateBody (blocks + {{placeholders}})
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([key, locale])
+}
+
+// UI strings per language ("language/keyword management", ADM-6).
+model TranslationString {
+  id        String   @id @default(uuid()) @db.Uuid
+  locale    String
+  namespace String   @default("common")
+  key       String
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([locale, namespace, key])
+}
+
+model MarketingPost {
+  id           String        @id @default(uuid()) @db.Uuid
+  slug         String        @unique
+  title        String
+  excerpt      String?
+  content      Json // Tiptap JSON
+  coverImageId String?       @db.Uuid
+  seo          Json          @default("{}")
+  status       ContentStatus @default(draft)
   publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([status, publishedAt])
+}
+
+model MarketingTestimonial {
+  id          String   @id @default(uuid()) @db.Uuid
+  authorName  String
+  authorTitle String?
+  quote       String
+  avatarId    String?  @db.Uuid
+  position    Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MarketingFaq {
+  id          String   @id @default(uuid()) @db.Uuid
+  question    String
+  answer      Json // Tiptap JSON
+  position    Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MarketingPartner {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  logoId      String?  @db.Uuid
+  url         String?
+  position    Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ═══ Tenant-owned (RLS) ══════════════════════════════════════════════════════
+
+// ─── Billing: tenant → Brandloomia (PAYMENTS.md#platform-billing-flow) ───────
+
+model Membership {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenantId          String           @db.Uuid
+  planId            String           @db.Uuid
+  status            MembershipStatus
+  source            MembershipSource
+  startsAt          DateTime
+  expiresAt         DateTime
+  cancelledAt       DateTime?
+  assignedByAdminId String?          @db.Uuid // BILL-6 manual assignment
+  note              String? // e.g. bank-transfer reference for manual assignment
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan     Plan                  @relation(fields: [planId], references: [id])
+  invoices SubscriptionInvoice[]
+
+  @@index([tenantId, status, expiresAt])
+  @@index([status, expiresAt]) // lifecycle sweep (prismaAdmin)
+}
+
+enum MembershipStatus {
+  trialing
+  active
+  past_due
+  expired
+  cancelled
+}
+
+enum MembershipSource {
+  trial
+  checkout
+  admin
+}
+
+model SubscriptionInvoice {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenantId         String          @db.Uuid
+  planId           String          @db.Uuid
+  membershipId     String?         @db.Uuid // set when paid
+  platformCouponId String?         @db.Uuid
+  number           String?         @unique // human invoice number, assigned on payment
+  reference        String          @unique // BL-SUB-<uuid>; the webhook finds the invoice by it
+  status           InvoiceStatus   @default(pending)
+  subtotalMinor    Int
+  discountMinor    Int             @default(0)
+  amountMinor      Int // what the gateway must confirm (PAYMENTS.md rule 3)
+  currency         String          @db.Char(3)
+  periodStart      DateTime?
+  periodEnd        DateTime?
+  provider         PaymentProvider @default(paystack)
+  providerRef      String?
+  channel          PaymentChannel?
+  paidAt           DateTime?
+  pdfKey           String? // private bucket object key (BILL-4)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan           Plan            @relation(fields: [planId], references: [id])
+  membership     Membership?     @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  platformCoupon PlatformCoupon? @relation(fields: [platformCouponId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerRef])
+  @@index([tenantId, createdAt])
+}
+
+enum InvoiceStatus {
+  pending
+  paid
+  failed
+  cancelled
+}
+
+// ─── Money: customer → tenant via Paystack split (ADR-0007) ──────────────────
+
+// The tenant's settlement bank account and its Paystack subaccount. One per tenant.
+model TenantPayoutAccount {
+  id                     String              @id @default(uuid()) @db.Uuid
+  tenantId               String              @unique @db.Uuid
+  bankCode               String
+  bankName               String?
+  accountNumber          String
+  accountName            String // as resolved by Paystack, not as typed
+  currency               String              @default("NGN") @db.Char(3)
+  paystackSubaccountCode String?             @unique // ACCT_xxx, set once created
+  status                 PayoutAccountStatus @default(pending)
+  failureReason          String?
+  verifiedAt             DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+enum PayoutAccountStatus {
+  pending
+  verified
+  failed
+  disabled
+}
+
+// A confirmed customer payment for an order, booking or donation. At most one target is set
+// (CHECK in SQL); all three may be null for money that arrives without our reference — e.g.
+// a transfer into a v1.1 dedicated virtual account — so DVAs need no change here.
+model Payment {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @db.Uuid
+  orderId           String?         @db.Uuid
+  bookingId         String?         @db.Uuid
+  donationId        String?         @db.Uuid
+  settlementId      String?         @db.Uuid
+  provider          PaymentProvider @default(paystack)
+  providerRef       String // Paystack transaction id/reference as verified server-side
+  reference         String? // our reference the payment was initialised with
+  channel           PaymentChannel
+  status            PaymentStatus
+  amountMinor       Int // gross paid by the customer
+  commissionMinor   Int             @default(0) // Brandloomia's share
+  providerFeeMinor  Int             @default(0) // Paystack's fee
+  tenantAmountMinor Int // what settles to the tenant's subaccount
+  currency          String          @db.Char(3)
+  paidAt            DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order      Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  booking    Booking?    @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  donation   Donation?   @relation(fields: [donationId], references: [id], onDelete: SetNull)
+  settlement Settlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  refunds    Refund[]
+
+  @@unique([provider, providerRef])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, orderId])
+  @@index([tenantId, settlementId])
+}
+
+enum PaymentProvider {
+  paystack
+  flutterwave
+  stripe
+  paypal
+  manual // admin-recorded bank transfer (BILL-6)
+}
+
+enum PaymentChannel {
+  card
+  bank_transfer
+  ussd
+  bank
+  dedicated_nuban
+  mobile_money
+  qr
+  apple_pay
+  other
+}
+
+enum PaymentStatus {
+  pending
+  success
+  failed
+  abandoned
+  reversed
+}
+
+model Refund {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @db.Uuid
+  paymentId     String       @db.Uuid
+  amountMinor   Int
+  currency      String       @db.Char(3)
+  status        RefundStatus @default(pending)
+  reason        String?
+  providerRef   String?      @unique
+  initiatedById String?      @db.Uuid // User
+  processedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, paymentId])
+}
+
+enum RefundStatus {
+  pending
+  processing
+  processed
+  failed
+}
+
+// A Paystack payout to the tenant's subaccount, recorded from settlement webhooks/sync.
+model Settlement {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @db.Uuid
+  provider       PaymentProvider  @default(paystack)
+  providerRef    String
+  status         SettlementStatus
+  grossMinor     Int              @default(0)
+  feesMinor      Int              @default(0)
+  amountMinor    Int // net paid to the tenant
+  currency       String           @db.Char(3)
+  settlementDate DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([provider, providerRef])
+  @@index([tenantId, settlementDate])
+}
+
+enum SettlementStatus {
+  pending
+  processing
+  success
+  failed
+}
+
+// ─── Site (SITE-BUILDER.md) ──────────────────────────────────────────────────
+
+// One site per tenant. Draft content lives in Page/Section; `liveSnapshot` is what public
+// pages read after Publish (SITE-BUILDER.md#draft-vs-live).
+model Site {
+  id               String     @id @default(uuid()) @db.Uuid
+  tenantId         String     @unique @db.Uuid
+  templateKey      String     @default("classic-business")
+  status           SiteStatus @default(draft)
+  theme            Json       @default("{}") // Zod: SiteTheme
+  settings         Json       @default("{}") // Zod: SiteSettings (contact details, socials, cookie consent)
+  secondaryLocale  String? // SITE-7 (v1.1): the one extra content language
+  ga4MeasurementId String? // ANL-2: ids only, never scripts
+  metaPixelId      String?
+  liveSnapshot     Json?
+  publishedAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pages    Page[]
+  menus    Menu[]
+  versions SiteVersion[]
+}
+
+enum SiteStatus {
+  draft // never published
+  published
+  unpublished
+}
+
+// Published snapshots for rollback (v1.1; keep the last 10).
+model SiteVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  siteId        String   @db.Uuid
+  snapshot      Json
+  publishedById String?  @db.Uuid // User
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  site   Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, siteId, createdAt])
+}
+
+model Page {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  siteId       String   @db.Uuid
+  slug         String // "" for home
+  title        String
+  seo          Json     @default("{}") // Zod: PageSeo { title, description, ogImageId, canonical }
+  translations Json     @default("{}") // SITE-7: { [locale]: { title, seo } }
+  position     Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  site     Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  sections Section[]
+
+  @@unique([tenantId, siteId, slug])
+  @@index([tenantId, siteId, position])
+}
+
+model Section {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  pageId       String   @db.Uuid
+  type         String // "hero" | "about" | … — validated against SectionType
+  position     Int      @default(0)
+  visible      Boolean  @default(true)
+  data         Json // validated by sectionSchemas[type]
+  translations Json     @default("{}") // SITE-7: { [locale]: data }
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  page   Page   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, pageId, position])
+}
+
+model Menu {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  siteId    String   @db.Uuid
+  key       String // "header" | "footer"
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  site   Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  items  MenuItem[]
+
+  @@unique([tenantId, siteId, key])
+}
+
+model MenuItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  menuId       String   @db.Uuid
+  parentId     String?  @db.Uuid // one level of nesting
+  label        String
+  link         Json // Zod: LinkSchema (page/product id or safe URL)
+  translations Json     @default("{}")
+  position     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  menu     Menu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  parent   MenuItem?  @relation("MenuItemTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children MenuItem[] @relation("MenuItemTree")
+
+  @@index([tenantId, menuId, position])
+}
+
+// Uploaded files (MEDIA-STORAGE.md). Storage provider is D-5 (Open); only keys are stored.
+model MediaAsset {
+  id               String      @id @default(uuid()) @db.Uuid
+  tenantId         String      @db.Uuid
+  kind             MediaKind
+  status           MediaStatus @default(pending)
+  storageKey       String      @unique // t/<tenantId>/img/<assetId>/original.<ext>
+  originalFilename String
+  mime             String
+  bytes            Int         @default(0) // original + generated variants (storageMb limit)
+  width            Int?
+  height           Int?
+  variants         Json        @default("[]") // [{ width, key, bytes }]
+  alt              String?
+  uploadedById     String?     @db.Uuid // User
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  deletedAt        DateTime? // soft delete; objects removed after 7 days
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productImages   ProductImage[]
+  portfolioImages PortfolioImage[]
+  roomTypeImages  RoomTypeImage[]
+
+  @@index([tenantId, kind, createdAt])
+  @@index([status, createdAt]) // pending cleanup job
+}
+
+enum MediaKind {
+  image
+  file
+}
+
+enum MediaStatus {
+  pending
+  ready
+  failed
+}
+
+// Messages from the `contact` section form (kept so the tenant has an inbox, not only email).
+model ContactMessage {
+  id        String               @id @default(uuid()) @db.Uuid
+  tenantId  String               @db.Uuid
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String
+  status    ContactMessageStatus @default(new)
+  ip        String?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+}
+
+enum ContactMessageStatus {
+  new
+  read
+  archived
+  spam
+}
+
+// ANL-1: aggregated page views per path per day (no raw visitor rows).
+model PageViewDaily {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  date      DateTime @db.Date
+  path      String
+  views     Int      @default(0)
+  visitors  Int      @default(0) // approximate unique visitors
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, date, path])
+}
+
+// ─── Content (BLOG-1..3) ─────────────────────────────────────────────────────
+
+enum ContentStatus {
+  draft
+  published
+  archived
+}
+
+model PostCategory {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  slug        String
+  description String?
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  posts  Post[]
+
+  @@unique([tenantId, slug])
+}
+
+model Post {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  categoryId   String?       @db.Uuid
+  slug         String
+  title        String
+  excerpt      String?
+  content      Json // Tiptap JSON
+  coverImageId String?       @db.Uuid
+  seo          Json          @default("{}")
+  translations Json          @default("{}")
+  status       ContentStatus @default(draft)
+  publishedAt  DateTime?
+  authorId     String?       @db.Uuid // User
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category PostCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status, publishedAt])
+}
+
+model PortfolioCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  slug      String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items  PortfolioItem[]
+
+  @@unique([tenantId, slug])
+}
+
+model PortfolioItem {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  categoryId   String?   @db.Uuid
+  slug         String
+  title        String
+  summary      String?
+  content      Json? // Tiptap JSON
+  coverImageId String?   @db.Uuid
+  clientName   String?
+  projectUrl   String?
+  completedAt  DateTime? @db.Date
+  isFeatured   Boolean   @default(false)
+  isPublished  Boolean   @default(true)
+  position     Int       @default(0)
+  translations Json      @default("{}")
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category PortfolioCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  images   PortfolioImage[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, isPublished, position])
+}
+
+model PortfolioImage {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  portfolioItemId String   @db.Uuid
+  mediaAssetId    String   @db.Uuid
+  alt             String?
+  position        Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  portfolioItem PortfolioItem @relation(fields: [portfolioItemId], references: [id], onDelete: Cascade)
+  mediaAsset    MediaAsset    @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, portfolioItemId, position])
+}
+
+model Service {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  slug         String
+  name         String
+  summary      String?
+  description  Json? // Tiptap JSON
+  iconKey      String?
+  imageId      String?  @db.Uuid
+  priceMinor   Int? // optional "from" price
+  currency     String?  @db.Char(3)
+  isPublished  Boolean  @default(true)
+  position     Int      @default(0)
+  translations Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, isPublished, position])
+}
+
+model Testimonial {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  authorName   String
+  authorTitle  String?
+  company      String?
+  quote        String
+  rating       Int? // 1–5 (CHECK)
+  avatarId     String?  @db.Uuid
+  isPublished  Boolean  @default(true)
+  position     Int      @default(0)
+  translations Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isPublished, position])
+}
+
+model TeamMember {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  name         String
+  role         String?
+  bio          String?
+  photoId      String?  @db.Uuid
+  email        String?
+  socials      Json     @default("{}") // { linkedin, x, instagram, … }
+  isPublished  Boolean  @default(true)
+  position     Int      @default(0)
+  translations Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isPublished, position])
+}
+
+model Faq {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  question     String
+  answer       Json // Tiptap JSON
+  group        String? // optional heading to group FAQs
+  isPublished  Boolean  @default(true)
+  position     Int      @default(0)
+  translations Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isPublished, position])
+}
+
+// ─── Shop (SHOP-1..10) ───────────────────────────────────────────────────────
+
+// Subcategories are Category rows with parentId (one level in v1; limits count them apart).
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  parentId    String?  @db.Uuid
+  name        String
+  slug        String
+  description String?
+  imageId     String?  @db.Uuid
+  isActive    Boolean  @default(true)
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, parentId, position])
+}
+
+model Product {
+  id               String        @id @default(uuid()) @db.Uuid
+  tenantId         String        @db.Uuid
+  categoryId       String?       @db.Uuid
+  slug             String
+  name             String
+  description      Json? // Tiptap JSON
+  priceMinor       Int
+  salePriceMinor   Int?
+  saleStartsAt     DateTime? // SHOP-5 flash sales (v1.1); null = sale price always applies
+  saleEndsAt       DateTime?
+  currency         String        @db.Char(3) // = Tenant.currency (D-9)
+  sku              String?
+  stock            Int? // null = not tracked; decremented only on paid (CHECK stock >= 0)
+  weightGrams      Int?
+  requiresShipping Boolean       @default(true)
+  isFeatured       Boolean       @default(false)
+  status           ProductStatus @default(draft)
+  seo              Json          @default("{}")
+  translations     Json          @default("{}")
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  images        ProductImage[]
+  variants      Variant[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  reviews       Review[]
+  wishlistItems WishlistItem[]
+
+  @@unique([tenantId, slug])
+  @@unique([tenantId, sku])
+  @@index([tenantId, status])
+  @@index([tenantId, categoryId])
+}
+
+enum ProductStatus {
+  draft
+  active
+  archived
+}
+
+model ProductImage {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  productId    String   @db.Uuid
+  mediaAssetId String   @db.Uuid
+  alt          String?
+  position     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId, position])
+}
+
+model Variant {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  productId      String   @db.Uuid
+  name           String // "Red / M"
+  options        Json     @default("{}") // { color: "Red", size: "M" }
+  sku            String?
+  priceMinor     Int? // null = product price
+  salePriceMinor Int?
+  stock          Int? // null = not tracked (CHECK stock >= 0)
+  imageId        String?  @db.Uuid
+  isActive       Boolean  @default(true)
+  position       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, productId, position])
+}
+
+// End customers belong to one tenant (AUTH.md#end-customers). Guests have no passwordHash
+// and can claim the account later through a CustomerToken.
+model Customer {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @db.Uuid
+  email               String // lower-cased
+  name                String?
+  phone               String?
+  passwordHash        String? // Argon2id
+  emailVerifiedAt     DateTime?
+  failedLoginCount    Int       @default(0)
+  lockedUntil         DateTime?
+  passwordChangedAt   DateTime?
+  acceptsMarketing    Boolean   @default(false)
+  deletionRequestedAt DateTime? // PRIV-3 (v1.1)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions          CustomerSession[]
+  tokens            CustomerToken[]
+  addresses         CustomerAddress[]
+  carts             Cart[]
+  orders            Order[]
+  reviews           Review[]
+  wishlistItems     WishlistItem[]
+  donations         Donation[]
+  bookings          Booking[]
+  enrollments       CourseEnrollment[]
+  couponRedemptions CouponRedemption[]
+
+  @@unique([tenantId, email])
+}
+
+model CustomerSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  customerId String   @db.Uuid
+  tokenHash  String   @unique
+  userAgent  String?
+  ip         String?
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId])
+  @@index([expiresAt])
+}
+
+model CustomerToken {
+  id         String            @id @default(uuid()) @db.Uuid
+  tenantId   String            @db.Uuid
+  customerId String            @db.Uuid
+  type       CustomerTokenType
+  tokenHash  String            @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId, type])
+}
+
+enum CustomerTokenType {
+  email_verification
+  password_reset
+  account_claim // guest → account (AUTH.md#end-customers)
+}
+
+model CustomerAddress {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  customerId String   @db.Uuid
+  label      String? // "Home", "Office"
+  name       String
+  phone      String?
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  postalCode String?
+  country    String   @db.Char(2)
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId])
+}
+
+// Guest carts are found by a hashed cookie token; customer carts by customerId.
+model Cart {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @db.Uuid
+  customerId String?    @db.Uuid
+  tokenHash  String?    @unique
+  status     CartStatus @default(active)
+  currency   String     @db.Char(3)
+  couponCode String?
+  expiresAt  DateTime
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items    CartItem[]
+
+  @@index([tenantId, customerId, status])
+  @@index([status, expiresAt])
+}
+
+enum CartStatus {
+  active
+  converted
+  abandoned
+}
+
+// No price here: carts are re-priced from the database at checkout (PAYMENTS.md).
+model CartItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  cartId    String   @db.Uuid
+  productId String   @db.Uuid
+  variantId String?  @db.Uuid
+  quantity  Int // CHECK > 0
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cart    Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant Variant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cartId])
+}
+
+model Order {
+  id                 String      @id @default(uuid()) @db.Uuid
+  tenantId           String      @db.Uuid
+  number             Int // per-tenant sequence shown to people (#1001)
+  reference          String      @unique // BL-ORD-<uuid>; payment reference
+  customerId         String?     @db.Uuid
+  email              String
+  name               String
+  phone              String?
+  status             OrderStatus @default(pending)
+  currency           String      @db.Char(3)
+  // Totals are snapshots at purchase time (DATA-MODEL.md#conventions).
+  subtotalMinor      Int
+  discountMinor      Int         @default(0)
+  shippingMinor      Int         @default(0)
+  taxMinor           Int         @default(0)
+  totalMinor         Int
+  couponCode         String?
+  shippingMethodId   String?     @db.Uuid
+  shippingMethodName String?
+  shippingAddress    Json? // Zod: Address snapshot
+  billingAddress     Json?
+  customerNote       String?
+  internalNote       String? // tenant-only
+  trackingNumber     String?
+  paidAt             DateTime?
+  shippedAt          DateTime?
+  deliveredAt        DateTime?
+  cancelledAt        DateTime?
+  refundedAt         DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  deletedAt          DateTime?
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  shippingMethod    ShippingMethod?    @relation(fields: [shippingMethodId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  payments          Payment[]
+  events            OrderEvent[]
+  enrollments       CourseEnrollment[]
+  couponRedemptions CouponRedemption[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, customerId])
+}
+
+enum OrderStatus {
+  pending
+  paid
+  processing
+  shipped
+  delivered
+  cancelled
+  refunded
+  paid_needs_attention // paid but stock ran out (PAYMENTS.md#tenant-commerce-flow)
+}
+
+// Snapshot of what was bought; editing the product later doesn't change old orders.
+model OrderItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  orderId        String   @db.Uuid
+  productId      String?  @db.Uuid
+  variantId      String?  @db.Uuid
+  courseId       String?  @db.Uuid // course purchases (COUR-4)
+  name           String
+  variantName    String?
+  sku            String?
+  unitPriceMinor Int
+  quantity       Int // CHECK > 0
+  totalMinor     Int
+  currency       String   @db.Char(3)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variant Variant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  course  Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, orderId])
+  @@index([tenantId, productId])
+}
+
+// Order timeline: status changes and notes (orders.manage).
+model OrderEvent {
+  id         String       @id @default(uuid()) @db.Uuid
+  tenantId   String       @db.Uuid
+  orderId    String       @db.Uuid
+  type       String // "status_changed" | "note" | "email_sent" | "payment" …
+  fromStatus OrderStatus?
+  toStatus   OrderStatus?
+  note       String?
+  actorType  ActorType
+  actorId    String?      @db.Uuid
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, orderId, createdAt])
+}
+
+model ShippingZone {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  countries String[] // ISO 3166-1 alpha-2; empty = everywhere
+  regions   String[] // states within those countries; empty = all
+  isActive  Boolean  @default(true)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  methods ShippingMethod[]
+
+  @@index([tenantId, position])
+}
+
+model ShippingMethod {
+  id            String           @id @default(uuid()) @db.Uuid
+  tenantId      String           @db.Uuid
+  zoneId        String           @db.Uuid
+  name          String
+  description   String?
+  rateType      ShippingRateType @default(flat)
+  priceMinor    Int              @default(0)
+  freeOverMinor Int? // rateType = free_over: free when subtotal ≥ this
+  currency      String           @db.Char(3)
+  minDays       Int?
+  maxDays       Int?
+  isActive      Boolean          @default(true)
+  position      Int              @default(0)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  zone   ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([tenantId, zoneId, position])
+}
+
+enum ShippingRateType {
+  flat
+  free
+  free_over
+}
+
+// Tenant discount codes for the shop, rooms and courses (SHOP-5, BOOK-4, COUR-5 — v1.1+).
+model Coupon {
+  id               String      @id @default(uuid()) @db.Uuid
+  tenantId         String      @db.Uuid
+  code             String // upper-cased
+  type             CouponType
+  value            Int // percent → basis points; fixed → minor units
+  currency         String?     @db.Char(3)
+  scope            CouponScope @default(all)
+  targetIds        String[] // product/category/room type/course ids for the scope
+  minSubtotalMinor Int?
+  maxUses          Int?
+  usesCount        Int         @default(0)
+  perCustomerLimit Int?
+  startsAt         DateTime?
+  endsAt           DateTime?
+  isActive         Boolean     @default(true)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
+
+  @@unique([tenantId, code])
+}
+
+enum CouponType {
+  percent
+  fixed
+  free_shipping
+}
+
+enum CouponScope {
+  all
+  products
+  categories
+  room_types
+  courses
+}
+
+model CouponRedemption {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  couponId    String   @db.Uuid
+  customerId  String?  @db.Uuid
+  orderId     String?  @db.Uuid
+  bookingId   String?  @db.Uuid
+  amountMinor Int
+  currency    String   @db.Char(3)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  coupon   Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  order    Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  booking  Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, couponId])
+  @@index([tenantId, customerId])
+}
+
+// Reviews for products, room types and courses (SHOP-8, BOOK-4, COUR-5). Exactly one target
+// is set (CHECK in SQL).
+model Review {
+  id               String       @id @default(uuid()) @db.Uuid
+  tenantId         String       @db.Uuid
+  productId        String?      @db.Uuid
+  roomTypeId       String?      @db.Uuid
+  courseId         String?      @db.Uuid
+  customerId       String?      @db.Uuid
+  authorName       String
+  rating           Int // 1–5 (CHECK)
+  title            String?
+  body             String?
+  status           ReviewStatus @default(pending)
+  verifiedPurchase Boolean      @default(false)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  roomType RoomType? @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  course   Course?   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productId, status])
+  @@index([tenantId, roomTypeId, status])
+  @@index([tenantId, courseId, status])
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+model WishlistItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  customerId String   @db.Uuid
+  productId  String   @db.Uuid
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, customerId, productId])
+}
+
+// ─── vCards (VCARD-1..3, v1.1) ───────────────────────────────────────────────
+
+model VCard {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  slug        String
+  fullName    String
+  jobTitle    String?
+  company     String?
+  email       String?
+  phone       String?
+  website     String?
+  address     String?
+  bio         String?
+  avatarId    String?  @db.Uuid
+  coverId     String?  @db.Uuid
+  socials     Json     @default("{}")
+  theme       Json     @default("{}")
+  isPublished Boolean  @default(true)
+  viewCount   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, slug])
+}
+
+// ─── Donations (DON-1..3, v1.1) ──────────────────────────────────────────────
+
+model DonationCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  slug      String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  causes DonationCause[]
+
+  @@unique([tenantId, slug])
+}
+
+// Amount raised is computed from paid Donations, not stored.
+model DonationCause {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  categoryId   String?   @db.Uuid
+  slug         String
+  title        String
+  summary      String?
+  content      Json? // Tiptap JSON
+  coverImageId String?   @db.Uuid
+  goalMinor    Int?
+  currency     String    @db.Char(3)
+  isFeatured   Boolean   @default(false)
+  isActive     Boolean   @default(true)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  translations Json      @default("{}")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category  DonationCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  donations Donation[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, isActive, isFeatured])
+}
+
+model Donation {
+  id          String         @id @default(uuid()) @db.Uuid
+  tenantId    String         @db.Uuid
+  causeId     String?        @db.Uuid // null = general donation
+  customerId  String?        @db.Uuid
+  reference   String         @unique // BL-DON-<uuid>
+  donorName   String?
+  donorEmail  String
+  isAnonymous Boolean        @default(false)
+  message     String?
+  amountMinor Int
+  currency    String         @db.Char(3)
+  status      DonationStatus @default(pending)
+  paidAt      DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cause    DonationCause? @relation(fields: [causeId], references: [id], onDelete: SetNull)
+  customer Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  payments Payment[]
+
+  @@index([tenantId, causeId, status])
+}
+
+enum DonationStatus {
+  pending
+  paid
+  failed
+  refunded
+}
+
+model DonationSettings {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @unique @db.Uuid
+  presetAmountsMinor Int[]
+  minAmountMinor     Int      @default(0)
+  currency           String   @db.Char(3)
+  allowAnonymous     Boolean  @default(true)
+  thankYouMessage    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── Bookings: hotel rooms (BOOK-1..4) ───────────────────────────────────────
+
+// A room category ("Deluxe King"); bookable units are Rooms.
+model RoomType {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  slug              String
+  name              String
+  description       Json? // Tiptap JSON
+  maxAdults         Int      @default(2)
+  maxChildren       Int      @default(0)
+  nightlyPriceMinor Int
+  currency          String   @db.Char(3)
+  isActive          Boolean  @default(true)
+  position          Int      @default(0)
+  translations      Json     @default("{}")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  images    RoomTypeImage[]
+  amenities RoomTypeAmenity[]
+  rooms     Room[]
+  bookings  Booking[]
+  reviews   Review[]
+
+  @@unique([tenantId, slug])
+}
+
+model RoomTypeImage {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  roomTypeId   String   @db.Uuid
+  mediaAssetId String   @db.Uuid
+  alt          String?
+  position     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomType   RoomType   @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, roomTypeId, position])
+}
+
+model Amenity {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  iconKey   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomTypes RoomTypeAmenity[]
+
+  @@unique([tenantId, name])
+}
+
+model RoomTypeAmenity {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  roomTypeId String   @db.Uuid
+  amenityId  String   @db.Uuid
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomType RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  amenity  Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, roomTypeId, amenityId])
+}
+
+model Room {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  roomTypeId String   @db.Uuid
+  name       String // "101"
+  isActive   Boolean  @default(true)
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomType RoomType  @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([tenantId, roomTypeId, name])
+}
+
+// BOOK-2: no double booking. An exclusion constraint in SQL rejects overlapping
+// [checkIn, checkOut) ranges for the same room while the booking holds the room.
+model Booking {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @db.Uuid
+  reference     String        @unique // BL-BKG-<uuid>
+  roomTypeId    String        @db.Uuid
+  roomId        String        @db.Uuid
+  customerId    String?       @db.Uuid
+  guestName     String
+  guestEmail    String
+  guestPhone    String?
+  checkIn       DateTime      @db.Date
+  checkOut      DateTime      @db.Date // exclusive (CHECK checkOut > checkIn)
+  adults        Int           @default(1)
+  children      Int           @default(0)
+  status        BookingStatus @default(pending)
+  currency      String        @db.Char(3)
+  nightlyMinor  Int // snapshot
+  discountMinor Int           @default(0)
+  totalMinor    Int
+  couponCode    String?
+  guestNote     String?
+  internalNote  String?
+  holdExpiresAt DateTime? // pending bookings release the room after this
+  paidAt        DateTime?
+  cancelledAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomType          RoomType           @relation(fields: [roomTypeId], references: [id])
+  room              Room               @relation(fields: [roomId], references: [id])
+  customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  payments          Payment[]
+  couponRedemptions CouponRedemption[]
+
+  @@index([tenantId, roomId, checkIn])
+  @@index([tenantId, status, checkIn])
+}
+
+enum BookingStatus {
+  pending // holding the room until holdExpiresAt
+  confirmed
+  checked_in
+  checked_out
+  cancelled
+  no_show
+}
+
+// ─── Courses: LMS (COUR-1..6) ────────────────────────────────────────────────
+// Video provider is D-6 (deferred): lessons store a provider name + the provider's asset id.
+
+model CourseCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  slug      String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courses Course[]
+
+  @@unique([tenantId, slug])
+}
+
+model Instructor {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  title     String?
+  bio       String?
+  photoId   String?  @db.Uuid
+  userId    String?  @db.Uuid // optional link to a dashboard User
+  socials   Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courses Course[]
+
+  @@index([tenantId])
+}
+
+model Course {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @db.Uuid
+  categoryId     String?       @db.Uuid
+  instructorId   String?       @db.Uuid
+  slug           String
+  title          String
+  summary        String?
+  description    Json? // Tiptap JSON
+  coverImageId   String?       @db.Uuid
+  level          CourseLevel   @default(all_levels)
+  priceMinor     Int           @default(0) // 0 = free
+  salePriceMinor Int?
+  currency       String        @db.Char(3)
+  status         ContentStatus @default(draft)
+  isFeatured     Boolean       @default(false)
+  publishedAt    DateTime?
+  seo            Json          @default("{}")
+  translations   Json          @default("{}")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category    CourseCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  instructor  Instructor?        @relation(fields: [instructorId], references: [id], onDelete: SetNull)
+  modules     CourseModule[]
+  enrollments CourseEnrollment[]
+  orderItems  OrderItem[]
+  reviews     Review[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status])
+}
+
+enum CourseLevel {
+  beginner
+  intermediate
+  advanced
+  all_levels
+}
+
+model CourseModule {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  courseId  String   @db.Uuid
+  title     String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([tenantId, courseId, position])
+}
+
+model Lesson {
+  id              String     @id @default(uuid()) @db.Uuid
+  tenantId        String     @db.Uuid
+  moduleId        String     @db.Uuid
+  title           String
+  type            LessonType
+  content         Json? // Tiptap JSON (text lessons, notes under videos)
+  fileAssetId     String?    @db.Uuid // MediaAsset (file lessons)
+  videoProvider   String? // D-6
+  videoAssetId    String? // provider's id
+  videoBytes      Int? // COUR-6 per-plan size limit (maxVideoMb)
+  durationSeconds Int?
+  isPreview       Boolean    @default(false) // free sample
+  position        Int        @default(0)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module   CourseModule     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  quiz     Quiz?
+  progress LessonProgress[]
+
+  @@index([tenantId, moduleId, position])
+}
+
+enum LessonType {
+  video
+  text
+  file
+  quiz
+}
+
+model Quiz {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  lessonId         String   @unique @db.Uuid
+  passingScorePct  Int      @default(70)
+  maxAttempts      Int? // null = unlimited
+  shuffleQuestions Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lesson    Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+}
+
+model QuizQuestion {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @db.Uuid
+  quizId      String       @db.Uuid
+  type        QuestionType
+  prompt      String
+  options     Json // [{ id, text, isCorrect }] — isCorrect is never sent to learners
+  explanation String?
+  points      Int          @default(1)
+  position    Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  quiz   Quiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, quizId, position])
+}
+
+enum QuestionType {
+  single_choice
+  multiple_choice
+  true_false
+}
+
+model CourseEnrollment {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @db.Uuid
+  courseId    String           @db.Uuid
+  customerId  String           @db.Uuid
+  orderId     String?          @db.Uuid // null for free courses / manual enrolment
+  status      EnrollmentStatus @default(active)
+  progressPct Int              @default(0)
+  enrolledAt  DateTime         @default(now())
+  completedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course       Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  customer     Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order        Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  progress     LessonProgress[]
+  quizAttempts QuizAttempt[]
+
+  @@unique([tenantId, courseId, customerId])
+  @@index([tenantId, customerId])
+}
+
+enum EnrollmentStatus {
+  active
+  completed
+  cancelled
+}
+
+model LessonProgress {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @db.Uuid
+  enrollmentId        String    @db.Uuid
+  lessonId            String    @db.Uuid
+  lastPositionSeconds Int       @default(0)
+  completedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enrollment CourseEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson     Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, enrollmentId, lessonId])
+}
+
+model QuizAttempt {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  enrollmentId String    @db.Uuid
+  quizId       String    @db.Uuid
+  answers      Json // { [questionId]: optionId[] }
+  scorePct     Int?
+  passed       Boolean?
+  startedAt    DateTime  @default(now())
+  submittedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enrollment CourseEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  quiz       Quiz             @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, enrollmentId, quizId])
 }

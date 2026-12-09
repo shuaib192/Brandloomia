@@ -123,8 +123,8 @@ The browser "success" redirect only shows a "confirming payment…" state; it ne
 Browser on adabakery.com → POST /api/storefront/checkout
  → web rewrite (Host preserved) → api resolves tenant from Host
  → validate cart against live prices/stock → create Order(pending)
- → initialize payment with the TENANT's gateway credentials
- → webhook /webhooks/tenant/:tenantId/:provider → mark paid, decrement stock, email both parties
+ → initialize payment on the platform Paystack account with the tenant's subaccount (split, ADR-0007)
+ → webhook /webhooks/paystack → find order by reference → mark paid, decrement stock, email both parties
 ```
 
 ---

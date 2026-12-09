@@ -32,7 +32,7 @@
 
 ## Tenant isolation tests
 
-Seed: tenants **A** and **B**, each with one of every tenant-owned model, an owner each, a customer each. Use `createTenantFixture()` from `@brandloomia/db/testing`; it creates one row per model from `TENANT_MODEL_FIXTURES`, which is typed against the generated model list. **Adding a tenant-owned model without a fixture is a type error**, so the isolation suite can't silently skip it.
+Seed: tenants **A** and **B**, each with one of every tenant-owned model, an owner each, a customer each. Use `createTenantFixture()` from `@brandloomia/db/testing`; it creates one row per model from `TENANT_MODEL_FIXTURES`, which is typed against the generated model list. **Adding a tenant-owned model without a fixture is a type error**, so the isolation suite can't silently skip it. Fixtures run in order and receive the ids created so far, so a fixture can reference rows created by the ones above it (`need(created, 'Page')`). Database constraints Prisma can't express (CHECKs, the booking exclusion constraint) are tested in `packages/db/test/constraints.int.test.ts`.
 
 For every tenant-owned resource route, generated from a list so new routes can't be forgotten:
 
