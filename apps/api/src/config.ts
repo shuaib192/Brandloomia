@@ -2,15 +2,30 @@ import { z } from 'zod';
 
 const Env = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // Deployment environment. Staging runs with NODE_ENV=production, so this is what
+  // tells staging and production apart. Unset → derived from NODE_ENV (fails closed).
+  APP_ENV: z.enum(['development', 'staging', 'production']).optional(),
   API_PORT: z.coerce.number().int().positive().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
-export type Env = z.infer<typeof Env>;
+
+export type Env = z.infer<typeof Env> & {
+  APP_ENV: 'development' | 'staging' | 'production';
+};
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const result = Env.safeParse(source);
   if (!result.success) {
     throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
   }
-  return result.data;
+  const env = result.data;
+  return {
+    ...env,
+    APP_ENV: env.APP_ENV ?? (env.NODE_ENV === 'production' ? 'production' : 'development'),
+  };
+}
+
+/** API docs (/docs) are served in development and staging only, never in production. */
+export function apiDocsEnabled(env: Pick<Env, 'APP_ENV'>): boolean {
+  return env.APP_ENV !== 'production';
 }

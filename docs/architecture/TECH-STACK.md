@@ -47,6 +47,8 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Image processing | sharp (in worker) | Proposed |
 | Encryption of secrets | AES-256-GCM via Node `crypto`, key from env | Proposed |
 | Logging | pino (JSON logs) | Decided |
+| Route schemas | `fastify-type-provider-zod` — Zod schemas validate requests, serialize responses and feed OpenAPI | Decided |
+| API docs | `@fastify/swagger` (OpenAPI 3.1) + `@fastify/swagger-ui` at `/docs`; dev and staging only | Decided |
 | Error tracking | Sentry | Decided (PRD) |
 
 ### Background jobs

@@ -1,8 +1,8 @@
 import { buildApp } from './app.js';
-import { loadEnv } from './config.js';
+import { apiDocsEnabled, loadEnv } from './config.js';
 
 const env = loadEnv();
-const app = buildApp({ logLevel: env.LOG_LEVEL });
+const app = await buildApp({ logLevel: env.LOG_LEVEL, docs: apiDocsEnabled(env) });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
@@ -13,6 +13,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   await app.listen({ host: '0.0.0.0', port: env.API_PORT });
+  app.log.info({ appEnv: env.APP_ENV, docs: apiDocsEnabled(env) }, 'api started');
 } catch (err) {
   app.log.fatal(err, 'failed to start api');
   process.exit(1);

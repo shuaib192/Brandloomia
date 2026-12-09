@@ -1,0 +1,55 @@
+import fastifySwagger from '@fastify/swagger';
+import fastifySwaggerUi from '@fastify/swagger-ui';
+import type { FastifyInstance } from 'fastify';
+import { jsonSchemaTransform, jsonSchemaTransformObject } from 'fastify-type-provider-zod';
+
+/**
+ * OpenAPI tags. Every route sets `schema.tags` to one of these.
+ * `internal` routes (/internal/*) are always hidden from the docs.
+ */
+export const API_TAGS = {
+  system: 'system',
+  auth: 'auth',
+  tenants: 'tenants',
+  billing: 'billing',
+  internal: 'internal',
+} as const;
+
+const PUBLIC_TAGS = [
+  { name: API_TAGS.system, description: 'Health and service status' },
+  { name: API_TAGS.auth, description: 'Platform users: sign-up, login, sessions, password reset' },
+  { name: API_TAGS.tenants, description: 'Tenant onboarding, settings, slugs and domains' },
+  { name: API_TAGS.billing, description: 'Plans, memberships, invoices and checkout' },
+];
+
+const INTERNAL_PREFIX = '/internal';
+
+/**
+ * Generates the OpenAPI spec from route Zod schemas and serves Swagger UI at /docs
+ * (raw spec at /docs/json). Register before any routes. Only call this outside production.
+ */
+export async function openApiDocs(app: FastifyInstance): Promise<void> {
+  await app.register(fastifySwagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Brandloomia API',
+        version: process.env.npm_package_version ?? '0.0.0',
+        description:
+          'Browsers reach these routes through `web` at `/api/*`; the API itself serves them without the `/api` prefix. ' +
+          'Errors always use the `ErrorResponse` shape.',
+      },
+      tags: PUBLIC_TAGS,
+    },
+    transform: (input) => {
+      // Internal routes (TLS ask, site resolve) are never documented.
+      if (input.url === INTERNAL_PREFIX || input.url.startsWith(`${INTERNAL_PREFIX}/`)) {
+        return { schema: { ...input.schema, hide: true }, url: input.url };
+      }
+      return jsonSchemaTransform(input);
+    },
+    transformObject: jsonSchemaTransformObject,
+  });
+
+  await app.register(fastifySwaggerUi, { routePrefix: '/docs' });
+}

@@ -1,9 +1,13 @@
 import { ErrorResponse } from '@brandloomia/shared';
-import { afterAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app.js';
 
 describe('health', () => {
-  const app = buildApp({ logLevel: 'silent' });
+  let app: FastifyInstance;
+  beforeAll(async () => {
+    app = await buildApp({ logLevel: 'silent' });
+  });
   afterAll(() => app.close());
 
   it('GET /health returns ok', async () => {

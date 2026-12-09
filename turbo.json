@@ -1,8 +1,11 @@
 {
   "$schema": "https://turborepo.com/schema.json",
-  "globalDependencies": [".env"],
+  "globalDependencies": [
+    ".env"
+  ],
   "globalPassThroughEnv": [
     "NODE_ENV",
+    "APP_ENV",
     "LOG_LEVEL",
     "API_PORT",
     "DATABASE_URL",
@@ -16,20 +19,35 @@
       "cache": false
     },
     "build": {
-      "dependsOn": ["^build", "generate"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+      "dependsOn": [
+        "^build",
+        "generate"
+      ],
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**"
+      ]
     },
     "dev": {
-      "dependsOn": ["generate"],
+      "dependsOn": [
+        "generate"
+      ],
       "cache": false,
       "persistent": true
     },
     "lint": {},
     "typecheck": {
-      "dependsOn": ["^generate", "generate"]
+      "dependsOn": [
+        "^generate",
+        "generate"
+      ]
     },
     "test": {
-      "dependsOn": ["^generate", "generate"]
+      "dependsOn": [
+        "^generate",
+        "generate"
+      ]
     }
   }
 }

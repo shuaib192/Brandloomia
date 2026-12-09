@@ -42,7 +42,7 @@ TypeScript (strict, `noUncheckedIndexedAccess`), Node LTS, pnpm workspaces + Tur
 
 ## API conventions (docs/engineering/CONVENTIONS.md)
 - REST, JSON. Paths are kebab-case plural nouns. The API serves routes without the `/api` prefix (`web` rewrites `/api/*`).
-- Validate every body, query and params with Zod.
+- Validate every body, query and params with Zod. Every route sets `schema.tags`, `summary` and `response` (errors too); these feed `/docs` (dev/staging only).
 - Status codes: 200, 201, 204, 400 validation, 401 unauthenticated, 403 forbidden or plan feature missing, 404 not found or other tenant's, 409 conflict, 422 business rule, 429 rate limited.
 - Lists use `?cursor=<id>&limit=20` and return `{ items, nextCursor }`.
 - Error shape is always:

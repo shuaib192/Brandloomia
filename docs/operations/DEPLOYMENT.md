@@ -161,6 +161,7 @@ Kept in `/srv/brandloomia/.env` and mirrored (names only) in `.env.example`.
 |---|---|
 | Database | `DATABASE_URL` (app role), `DATABASE_ADMIN_URL` (bypass role), `DATABASE_MIGRATE_URL` (owner role), `POSTGRES_SUPERUSER`, `POSTGRES_SUPERUSER_PASSWORD` |
 | Queue | `REDIS_URL=redis://redis:6379` |
+| App | `NODE_ENV=production`, `APP_ENV=production` (staging: `APP_ENV=staging`, which enables API docs at `/docs`) |
 | Domains | `ROOT_DOMAIN=brandloomia.com`, `APP_URL`, `ADMIN_URL`, `HOOKS_URL`, `MEDIA_URL` |
 | Security | `SESSION_SECRET`, `ENCRYPTION_KEY` |
 | DNS/TLS | `CLOUDFLARE_API_TOKEN` (DNS edit, `brandloomia.com` zone only) |

@@ -73,9 +73,12 @@ pnpm dev              # runs web, admin, api and worker together via Turborepo
 | http://demo-shop.localhost:3000 | Demo tenant site |
 | http://admin.localhost:3001 | Admin panel |
 | http://localhost:4000/health | API health check |
+| http://localhost:4000/docs | API docs (Swagger UI); raw OpenAPI spec at http://localhost:4000/docs/json |
 | http://localhost:8025 | Mailpit (see emails sent locally) |
 
 Seeded logins are printed at the end of `pnpm db:seed`.
+
+> **API docs:** http://localhost:4000/docs is generated from the routes' Zod schemas, so it is always current. It's served in development and staging only (`APP_ENV`), never in production. `/internal/*` routes are hidden.
 
 > `*.localhost` resolves to your machine in Chrome, Firefox and Edge. If your browser doesn't support it (e.g. some Safari versions), set `ROOT_DOMAIN=lvh.me:3000` and use `http://demo-shop.lvh.me:3000` (`lvh.me` is a public domain that points to 127.0.0.1).
 

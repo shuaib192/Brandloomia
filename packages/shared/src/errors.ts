@@ -17,13 +17,19 @@ export const ERROR_CODES = [
 export const ErrorCode = z.enum(ERROR_CODES);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
-export const ErrorResponse = z.object({
-  error: z.object({
-    code: ErrorCode,
-    message: z.string(),
-    details: z.record(z.string(), z.unknown()).optional(),
-  }),
-});
+// `.meta({ id })` registers the schema so OpenAPI emits it once as a named component.
+export const ErrorResponse = z
+  .object({
+    error: z.object({
+      code: ErrorCode.describe('Stable machine-readable code. Clients switch on this, never on `message`.'),
+      message: z.string().describe('Human-readable summary'),
+      details: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe('Extra context, e.g. `{ fieldErrors: { price: ["Must be positive"] } }`'),
+    }),
+  })
+  .meta({ id: 'ErrorResponse', description: 'Every API error uses this shape (docs/engineering/CONVENTIONS.md).' });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
 export function errorBody(
