@@ -3,7 +3,7 @@
 //
 // Two kinds of tables:
 //   • Platform tables (no RLS): listed in src/platform-tables.ts. Some carry a tenantId
-//     (Domain, TenantMember, AuditLog, SlugRedirect, WebhookEvent) because they're needed
+//     (Domain, TenantMember, StaffInvitation, AuditLog, SlugRedirect, WebhookEvent) because they're needed
 //     before a tenant is known or span tenants.
 //   • Tenant-owned tables: every other model with a `tenantId`. Each needs, in the same
 //     migration, RLS ENABLE + FORCE and the `tenant_isolation` policy. `pnpm --filter
@@ -51,15 +51,19 @@ model User {
   pushSubscriptions PushSubscription[]
 }
 
-// Single-use email verification / password reset tokens. Only the SHA-256 hash is stored.
+// Single-use email verification / password reset / impersonation tokens. Only the SHA-256
+// hash is stored.
 model UserToken {
-  id        String        @id @default(uuid()) @db.Uuid
-  userId    String        @db.Uuid
-  type      UserTokenType
-  tokenHash String        @unique
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime      @default(now())
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @db.Uuid
+  type           UserTokenType
+  tokenHash      String        @unique
+  // impersonation only (ADM-1): which admin, and which tenant the session opens on
+  impersonatedBy String?       @db.Uuid
+  activeTenantId String?       @db.Uuid
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime      @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -69,6 +73,7 @@ model UserToken {
 enum UserTokenType {
   email_verification
   password_reset
+  impersonation // one-time handoff from the admin app to the dashboard (2 minutes)
 }
 
 // Platform-user sessions (AUTH.md#sessions). Only the SHA-256 hash of the token is stored.
@@ -131,8 +136,8 @@ model AdminUser {
   sessions AdminSession[]
 }
 
-// 12-hour admin sessions (AUTH.md#sessions). `twoFactorVerifiedAt` is null between the
-// password step and the TOTP step; such a session can only call the 2FA endpoints.
+// 12-hour admin sessions (AUTH.md#sessions). `twoFactorVerifiedAt` is for the TOTP step,
+// which is deferred (AUTH.md#admin-authentication-auth-6); it stays null until 2FA ships.
 model AdminSession {
   id                  String    @id @default(uuid()) @db.Uuid
   tokenHash           String    @unique
@@ -218,6 +223,7 @@ model Tenant {
   purgeAfter            DateTime? // PRIV-2: deletedAt + 30 days, then a job hard-deletes
 
   members       TenantMember[]
+  invitations   StaffInvitation[]
   domains       Domain[]
   slugRedirects SlugRedirect[]
 
@@ -321,6 +327,28 @@ model TenantMember {
 enum MemberRole {
   owner
   staff
+}
+
+// Platform table (no RLS): the invite link is opened before any tenant is known (AUTH-9).
+// List/revoke always filter by the session's tenant; accept looks it up by token hash only.
+model StaffInvitation {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  email            String // lower-cased
+  permissions      String[] // AUTH.md#tenant-staff-permissions
+  tokenHash        String    @unique
+  invitedById      String    @db.Uuid // User (owner)
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?   @db.Uuid
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([email])
 }
 
 // Platform table (no RLS): hostname → tenant, looked up before the tenant is known.

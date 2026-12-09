@@ -4,8 +4,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { SessionCookieOptions } from './auth/sessions.js';
 import { closeQueue } from './lib/queue.js';
+import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { customerRoutes } from './modules/customers/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { staffRoutes } from './modules/staff/routes.js';
 import { tenantRoutes } from './modules/tenants/routes.js';
 import { csrfProtection } from './plugins/csrf.js';
 import { errorHandling } from './plugins/errors.js';
@@ -78,6 +81,9 @@ export async function buildApp({
   await app.register(healthRoutes);
   await app.register(authRoutes);
   await app.register(tenantRoutes);
+  await app.register(staffRoutes);
+  await app.register(customerRoutes);
+  await app.register(adminRoutes);
 
   app.addHook('onClose', async () => {
     await Promise.all([disconnectPrisma(), closeQueue()]);

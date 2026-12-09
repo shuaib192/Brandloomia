@@ -29,13 +29,14 @@ Every module in the PRD has its tables, including v1.1 and v2 modules. Tables fo
 
 | Model | Purpose |
 |---|---|
-| `User`, `UserToken`, `Session` | Platform login: owners and staff; verification/reset tokens; sessions (hashed token) |
+| `User`, `UserToken`, `Session` | Platform login: owners and staff; verification/reset/impersonation tokens; sessions (hashed token) |
 | `PushSubscription` | Web-push endpoints for dashboard users (NOT-3, v2) |
 | `AdminUser`, `AdminSession` | Admin accounts (separate from `User`) with encrypted TOTP secret and recovery codes; 12 h sessions with a 2FA step |
 | `Plan` | Plan definitions: price, term, trial, `features`, `limits`, `commissionBps` |
 | `PlatformCoupon` | Discount codes for plan purchases (BILL-5, v1.1) |
 | `Tenant` | The business account itself |
 | `TenantMember` | Links `User` ↔ `Tenant` with a role and permissions |
+| `StaffInvitation` | Pending staff invites (hashed token, 7 days); opened before the tenant is known (AUTH-9) |
 | `Domain` | Hostnames → tenant (needed *before* tenant is known, so not RLS-scoped) |
 | `SlugRedirect` | Old slug → tenant for 90 days after a rename (read before the tenant is known) |
 | `AuditLog` | Sensitive actions by admins/owners/system (append-only) |
@@ -44,7 +45,7 @@ Every module in the PRD has its tables, including v1.1 and v2 modules. Tables fo
 | `EmailTemplate`, `TranslationString` | Editable platform emails and UI strings (ADM-6, v1.1) |
 | `MarketingPost`, `MarketingTestimonial`, `MarketingFaq`, `MarketingPartner` | Marketing-site content (ADM-5, v1.1) |
 
-Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `AuditLog`, `SlugRedirect`, `WebhookEvent`) are listed in `packages/db/src/platform-tables.ts`. Adding to that list is a security decision.
+Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `StaffInvitation`, `AuditLog`, `SlugRedirect`, `WebhookEvent`) are listed in `packages/db/src/platform-tables.ts`. Adding to that list is a security decision.
 
 ### Tenant-owned (scoped + RLS)
 
@@ -62,8 +63,6 @@ Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `AuditLog`, `
 | Donations | `DonationCategory`, `DonationCause`, `Donation`, `DonationSettings` | v1.1 |
 | Bookings | `RoomType`, `RoomTypeImage`, `Amenity`, `RoomTypeAmenity`, `Room`, `Booking` | v2 |
 | Courses | `CourseCategory`, `Instructor`, `Course`, `CourseModule`, `Lesson`, `Quiz`, `QuizQuestion`, `CourseEnrollment`, `LessonProgress`, `QuizAttempt` | v2 |
-
-Not modelled yet: `StaffInvitation` (AUTH-9, v1.1). It is accepted before a tenant is known, so where it lives is an open security decision.
 
 ---
 

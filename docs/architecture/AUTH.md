@@ -48,13 +48,14 @@ After 10 failed logins on one account, require a reset email or a 30-minute wait
 ## Admin authentication (AUTH-6)
 
 - Separate `AdminUser` table, separate app, separate cookie.
-- **TOTP 2FA required** for all admins.
-- Admin accounts are created only by another admin or by the seed script. No public signup.
+- **TOTP 2FA required** for all admins. **Deferred (2026-12-09):** admin login is password-only for now; `AdminUser` and `AdminSession` already have the 2FA columns. Must ship before production (SECURITY.md checklist).
+- Admin accounts are created only by another admin or by the `admin:create` script. No public signup.
+- 5 failed logins lock an admin for 30 minutes (stricter than users).
 - Optional: IP allowlist in Caddy for `admin.brandloomia.com`.
 
 ### Impersonation (ADM-1)
 
-- Admin clicks "Impersonate" → a reason is required → creates a short-lived (30 min) user session marked `impersonatedBy = adminId`.
+- Admin clicks "Impersonate" → a reason is required → the API returns a one-time dashboard link (valid 2 minutes) → opening it creates a 30-minute, non-sliding session as the tenant's owner, marked `impersonatedBy = adminId`.
 - Dashboard shows a red banner "You are viewing as … — End".
 - While impersonating: **no** password/email changes, no payments, no payout account views or changes.
 - Start and end are written to `AuditLog`.
@@ -127,6 +128,63 @@ Implementation notes:
 - Email- and user-keyed limits use Redis counters (`apps/api/src/lib/limiter.ts`) so they hold across API instances; the global per-IP limit stays in memory.
 - Signup with an existing email returns `409` with a field error. That reveals that the account exists, which is the usual trade-off for signup UX (password reset never reveals it). The lockout message also only appears for real accounts.
 - Emails carrying one-time links are deleted from the queue as soon as they're sent.
+
+## Admin API (implemented)
+
+Served by `apps/api/src/modules/admin` on the admin host only (`admin.<root>`; 404 elsewhere), with the `bl_admin` cookie.
+
+| Endpoint | Notes |
+|---|---|
+| `POST /admin/auth/login`, `POST /admin/auth/logout`, `GET /admin/auth/me` | 12 h session. 5 / 15 min per email, 10 per IP; 5 failures lock for 30 min. |
+| `POST /admin/auth/password/change` | Ends the admin's other sessions. |
+| `GET /admin/admins`, `POST /admin/admins` | Create admins (409 on duplicate email). |
+| `PATCH /admin/admins/:adminId` `{ isActive }` | Deactivating ends their sessions; you can't deactivate yourself (422). |
+| `POST /admin/tenants/:tenantId/impersonations` `{ reason }` | ADM-1. Returns `{ url, expiresAt }`; audited with the reason. Tenant must be active. |
+| `POST /admin/users/:userId/password-reset` | ADM-1: emails the user a normal reset link; audited. |
+
+First admin: `ADMIN_EMAIL=… ADMIN_NAME=… ADMIN_PASSWORD=… pnpm --filter @brandloomia/api admin:create`.
+
+Dashboard side of impersonation (`modules/auth`):
+
+| Endpoint | Notes |
+|---|---|
+| `POST /auth/impersonation` `{ token }` | Called by the dashboard page `/impersonate?token=…`. Sets the 30-minute `bl_session`; `GET /auth/me` returns `impersonated: true`. |
+| `POST /auth/impersonation/end` | The banner's "End" button. Logging out also ends it. Audited as `admin.impersonation.ended`. |
+
+Blocked while impersonating (`forbidImpersonation` guard, 403): password change, log out everywhere, resend verification, switching tenant, accepting staff invitations. Add the guard to payment and payout-account routes when they're built.
+
+## Staff API (implemented, AUTH-9)
+
+Dashboard host. Everything except preview/accept is **owner-only**. `StaffInvitation` is a platform table (the link is opened before the tenant is known), so the service filters by the session's tenant; another tenant's ids are 404.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /staff` | Owner and staff with permissions. |
+| `PATCH /staff/:userId` `{ permissions }` | Staff only; the owner's access can't be changed (422). |
+| `DELETE /staff/:userId` | Access ends at once (their sessions lose this tenant). |
+| `GET /staff-invitations`, `POST /staff-invitations` `{ email, permissions }`, `DELETE /staff-invitations/:invitationId` | Invite links last 7 days; re-inviting replaces the pending one; 20 invites/hour per tenant; existing members → 409. |
+| `GET /staff-invitations/preview?token=` | For the `/accept-invite?token=…` page: tenant name, email, permissions, `accountExists`. |
+| `POST /staff-invitations/accept` `{ token, name?, password? }` | Existing accounts must be logged in as the invited email (401/403 otherwise). New invitees set a password; the account is created already verified and logged in. |
+
+Staff seat limits (`staffSeats`) are enforced once plans land (PLANS-AND-GATING.md).
+
+## Customer API (implemented, AUTH-8)
+
+Tenant sites only (tenant from Host; 404 on platform hosts and unknown/inactive hosts). `bl_cust` cookie, 30 days sliding. All queries go through `forTenant` + RLS, so a session, token or account from one tenant is invisible on another.
+
+| Endpoint | Notes |
+|---|---|
+| `POST /storefront/account/signup` | 201 + logged in + verification email. If the email is a guest (no password) → 202 and a claim email instead. Existing account → 409. 5/hour per IP. |
+| `POST /storefront/account/login`, `POST /storefront/account/logout` | 5 / 15 min per tenant+email, 20 per IP; 10 failures lock for 30 min. |
+| `GET /storefront/account/me`, `PATCH /storefront/account/me` | Profile: name, phone, marketing consent. |
+| `POST /storefront/account/email/verify`, `POST /storefront/account/email/resend` | 24 h token; 3 resends/hour. |
+| `POST /storefront/account/password/forgot` | Always 202, same message. Guests get a claim link; others a reset link (1 h). |
+| `POST /storefront/account/password/reset` `{ token, password }` | Accepts reset and claim tokens; verifies the email; signs out every session. |
+| `POST /storefront/account/password/change` | Signs out other sessions. |
+
+Customer emails name the tenant and link to the tenant's own host: `/account/verify-email?token=…` and `/account/reset-password?token=…` (the same page sets a password for claims). Guest checkout will call `findOrCreateGuestCustomer()` (`modules/customers/service.ts`).
+
+**Frontend pages these flows need:** dashboard `/impersonate?token=`, `/accept-invite?token=`; storefront `/account/verify-email?token=`, `/account/reset-password?token=`.
 
 ## Google OAuth (AUTH-4, v1.1)
 

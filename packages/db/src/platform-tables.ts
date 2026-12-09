@@ -4,6 +4,8 @@
  * or span tenants (AuditLog). See docs/architecture/DATA-MODEL.md#entity-groups.
  *
  * - SlugRedirect: the host resolver looks up an old slug before any tenant is known (TEN-3).
+ * - StaffInvitation: the invite link is accepted before the tenant is known (AUTH-9); approved
+ *   2026-12-09.
  * - WebhookEvent: every Paystack event arrives at one route; the tenant is learned from our
  *   reference afterwards, and platform-billing events have no tenant (ADR-0007).
  *
@@ -14,6 +16,7 @@
 export const PLATFORM_TABLES_WITH_TENANT_ID = [
   'Domain',
   'TenantMember',
+  'StaffInvitation',
   'AuditLog',
   'SlugRedirect',
   'WebhookEvent',

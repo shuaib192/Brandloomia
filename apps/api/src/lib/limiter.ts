@@ -16,6 +16,18 @@ export const LIMITS = {
   signupPerIp: { name: 'signup:ip', max: 5, windowSeconds: 60 * 60 },
   resetPerEmail: { name: 'reset:email', max: 3, windowSeconds: 60 * 60 },
   verifyResendPerUser: { name: 'verify-resend:user', max: 3, windowSeconds: 60 * 60 },
+  // Admins (AUTH-6): stricter than users.
+  adminLoginPerEmail: { name: 'admin-login:email', max: 5, windowSeconds: 15 * 60 },
+  adminLoginPerIp: { name: 'admin-login:ip', max: 10, windowSeconds: 15 * 60 },
+  // Customers (AUTH-8): keyed by `<tenantId>:<email>` so tenants don't share counters.
+  customerLoginPerEmail: { name: 'customer-login:email', max: 5, windowSeconds: 15 * 60 },
+  customerLoginPerIp: { name: 'customer-login:ip', max: 20, windowSeconds: 15 * 60 },
+  customerSignupPerIp: { name: 'customer-signup:ip', max: 5, windowSeconds: 60 * 60 },
+  customerResetPerEmail: { name: 'customer-reset:email', max: 3, windowSeconds: 60 * 60 },
+  customerResendPerCustomer: { name: 'customer-resend:customer', max: 3, windowSeconds: 60 * 60 },
+  // Staff invitations (AUTH-9).
+  invitesPerTenant: { name: 'invite:tenant', max: 20, windowSeconds: 60 * 60 },
+  invitationTokenPerIp: { name: 'invite-token:ip', max: 20, windowSeconds: 15 * 60 },
 } satisfies Record<string, Limit>;
 
 /** Counts one attempt. Returns false once the limit for this window is exceeded. */

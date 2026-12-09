@@ -11,12 +11,17 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+/** A random 32-byte token for cookies and email links (only its SHA-256 is stored). */
+export function newToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
 export interface SessionCookieOptions {
   secure: boolean;
 }
 
-/** Host-only cookie (no Domain attribute): never sent to tenant sites or admin. */
-function cookieOptions({ secure }: SessionCookieOptions, expires: Date) {
+/** Host-only cookie (no Domain attribute): never sent to another host (AUTH.md#sessions). */
+export function cookieOptions({ secure }: SessionCookieOptions, expires: Date) {
   return { httpOnly: true, secure, sameSite: 'lax' as const, path: '/', expires };
 }
 
@@ -24,15 +29,16 @@ export async function createSession(
   reply: FastifyReply,
   input: { userId: string; activeTenantId?: string; userAgent?: string; ip?: string; impersonatedBy?: string },
   options: SessionCookieOptions,
-): Promise<{ sessionId: string }> {
-  const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  ttlMs = SESSION_TTL_MS,
+): Promise<{ sessionId: string; expiresAt: Date }> {
+  const token = newToken();
+  const expiresAt = new Date(Date.now() + ttlMs);
   const session = await getPrisma().session.create({
     data: { ...input, tokenHash: hashSessionToken(token), expiresAt },
     select: { id: true },
   });
   reply.setCookie(SESSION_COOKIE, token, cookieOptions(options, expiresAt));
-  return { sessionId: session.id };
+  return { sessionId: session.id, expiresAt };
 }
 
 export interface LoadedSession {
@@ -60,6 +66,7 @@ export async function loadSession(token: string): Promise<LoadedSession | null> 
   });
   if (!session || session.expiresAt.getTime() <= Date.now()) return null;
 
+  // Impersonation sessions never slide: they end 30 minutes after they start (ADM-1).
   if (Date.now() - session.lastSeenAt.getTime() > TOUCH_INTERVAL_MS && !session.impersonatedBy) {
     await prisma.session.update({
       where: { id: session.id },

@@ -11,6 +11,9 @@ export const API_TAGS = {
   system: 'system',
   auth: 'auth',
   tenants: 'tenants',
+  staff: 'staff',
+  customers: 'customers',
+  admin: 'admin',
   billing: 'billing',
   internal: 'internal',
 } as const;
@@ -19,6 +22,9 @@ const PUBLIC_TAGS = [
   { name: API_TAGS.system, description: 'Health and service status' },
   { name: API_TAGS.auth, description: 'Platform users: sign-up, login, sessions, password reset' },
   { name: API_TAGS.tenants, description: 'Tenant onboarding, settings, slugs and domains' },
+  { name: API_TAGS.staff, description: 'Tenant staff and invitations (owner only)' },
+  { name: API_TAGS.customers, description: 'End-customer accounts on tenant sites' },
+  { name: API_TAGS.admin, description: 'Platform admin: login, admins, impersonation (admin host only)' },
   { name: API_TAGS.billing, description: 'Plans, memberships, invoices and checkout' },
 ];
 

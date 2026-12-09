@@ -1,7 +1,7 @@
 import { ErrorResponse } from '@brandloomia/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { requireDashboardHost, requireUser } from '../../plugins/guards.js';
+import { forbidImpersonation, requireDashboardHost, requireUser } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import {
   LoginInput,
@@ -15,6 +15,7 @@ import {
   TokenInput,
 } from './schemas.js';
 import * as auth from './service.js';
+import { AppError } from '../../lib/errors.js';
 
 const tags = [API_TAGS.auth];
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse };
@@ -67,14 +68,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     '/auth/logout',
     { preHandler: [requireUser], schema: { tags, summary: 'Log out this session', response: { 200: MessageResponse, ...errors } } },
     async (request, reply) => {
-      await auth.logout(request.session!.id, deps(request, reply));
+      await auth.logout(request.session!, deps(request, reply));
       return { message: 'Logged out' };
     },
   );
 
   app.post(
     '/auth/logout-all',
-    { preHandler: [requireUser], schema: { tags, summary: 'Log out everywhere', response: { 200: MessageResponse, ...errors } } },
+    { preHandler: [requireUser, forbidImpersonation], schema: { tags, summary: 'Log out everywhere', response: { 200: MessageResponse, ...errors } } },
     async (request, reply) => {
       await auth.logoutEverywhere(request.session!.userId, request.session!.id, deps(request, reply));
       return { message: 'Logged out of all devices' };
@@ -91,7 +92,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/auth/active-tenant',
     {
-      preHandler: [requireUser],
+      // An impersonation session is pinned to the tenant the admin opened.
+      preHandler: [requireUser, forbidImpersonation],
       schema: { tags, summary: "Switch the dashboard's active tenant", body: SwitchTenantInput, response: { 200: MeResponse, ...errors } },
     },
     async (request) => {
@@ -111,7 +113,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/auth/email/resend',
-    { preHandler: [requireUser], schema: { tags, summary: 'Resend the verification email (3/hour)', response: { 200: MessageResponse, ...errors } } },
+    { preHandler: [requireUser, forbidImpersonation], schema: { tags, summary: 'Resend the verification email (3/hour)', response: { 200: MessageResponse, ...errors } } },
     async (request) => {
       await auth.resendVerification(request.session!.userId, request.server.appConfig.appUrl);
       return { message: 'If your email is unverified, a new link is on its way' };
@@ -153,12 +155,40 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/auth/password/change',
     {
-      preHandler: [requireUser],
+      preHandler: [requireUser, forbidImpersonation],
       schema: { tags, summary: 'Change password (signs out other sessions)', body: PasswordChangeInput, response: { 200: MessageResponse, ...errors } },
     },
     async (request) => {
       await auth.changePassword(request.session!.userId, request.session!.id, request.body, request.ip);
       return { message: 'Password changed' };
+    },
+  );
+
+  app.post(
+    '/auth/impersonation',
+    {
+      schema: {
+        tags,
+        summary: 'Open an impersonation session from the admin link (ADM-1)',
+        description:
+          'The admin app gives the admin a one-time link to `/impersonate?token=…` on the dashboard; that page posts the token here. Sets a 30-minute `bl_session` that never slides. Password/email changes, payments and payout details are blocked during it.',
+        body: TokenInput,
+        response: { 200: MeResponse, ...errors },
+      },
+    },
+    async (request, reply) => auth.openImpersonatedSession(request.body.token, deps(request, reply)),
+  );
+
+  app.post(
+    '/auth/impersonation/end',
+    {
+      preHandler: [requireUser],
+      schema: { tags, summary: 'End impersonation (the red banner "End" button)', response: { 200: MessageResponse, ...errors } },
+    },
+    async (request, reply) => {
+      if (!request.session!.impersonatedBy) throw new AppError('NOT_FOUND', 'Not found');
+      await auth.logout(request.session!, deps(request, reply));
+      return { message: 'Impersonation ended' };
     },
   );
 };

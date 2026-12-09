@@ -75,7 +75,7 @@ export async function signup(input: SignupInput, deps: AuthDeps): Promise<MeResp
 
   // After commit: log in, then send the verification email (AUTH-2).
   await createSession(deps.reply, { userId, activeTenantId: tenantId, ...sessionMeta(deps) }, deps.cookie);
-  await sendVerificationEmail(input.email, deps.appUrl, await issueToken(userId, 'email_verification'));
+  await sendVerificationEmail(input.email, deps.appUrl, (await issueToken(userId, 'email_verification')).token);
   return getMe(userId, tenantId, false);
 }
 
@@ -124,8 +124,53 @@ export async function login(input: LoginInput, deps: AuthDeps): Promise<MeRespon
   return getMe(user.id, activeTenantId, false);
 }
 
-export async function logout(sessionId: string, deps: Pick<AuthDeps, 'reply' | 'cookie'>): Promise<void> {
-  await destroySession(deps.reply, sessionId, deps.cookie);
+export async function logout(
+  session: { id: string; userId: string; activeTenantId: string | null; impersonatedBy: string | null },
+  deps: Pick<AuthDeps, 'reply' | 'cookie' | 'ip'>,
+): Promise<void> {
+  await destroySession(deps.reply, session.id, deps.cookie);
+  if (session.impersonatedBy) await auditImpersonationEnded(session, deps.ip);
+}
+
+const IMPERSONATION_SESSION_MS = 30 * 60 * 1000;
+
+/**
+ * ADM-1: exchanges the admin's one-time link for a 30-minute, non-sliding dashboard session
+ * as the tenant owner. The admin started it (and gave a reason) in the admin app; the audit
+ * row for the start was written there.
+ */
+export async function openImpersonatedSession(token: string, deps: AuthDeps): Promise<MeResponse> {
+  const consumed = await consumeToken(token, 'impersonation');
+  if (!consumed.impersonatedBy || !consumed.activeTenantId) throw new AppError('NOT_FOUND', 'Not found');
+  const { tenantId, userId } = { tenantId: consumed.activeTenantId, userId: consumed.userId };
+  const member = await getPrisma().tenantMember.findUnique({
+    where: { tenantId_userId: { tenantId, userId } },
+    select: { id: true },
+  });
+  if (!member) throw new AppError('NOT_FOUND', 'Not found');
+  await createSession(
+    deps.reply,
+    { userId, activeTenantId: tenantId, impersonatedBy: consumed.impersonatedBy, ...sessionMeta(deps) },
+    deps.cookie,
+    IMPERSONATION_SESSION_MS,
+  );
+  return getMe(userId, tenantId, true);
+}
+
+async function auditImpersonationEnded(
+  session: { id: string; userId: string; activeTenantId: string | null; impersonatedBy: string | null },
+  ip: string,
+): Promise<void> {
+  await writeAuditLog({
+    action: 'admin.impersonation.ended',
+    actorType: 'admin',
+    actorId: session.impersonatedBy,
+    tenantId: session.activeTenantId,
+    targetType: 'user',
+    targetId: session.userId,
+    metadata: { sessionId: session.id },
+    ip,
+  });
 }
 
 export async function logoutEverywhere(userId: string, sessionId: string, deps: Pick<AuthDeps, 'reply' | 'cookie'>) {
@@ -135,7 +180,7 @@ export async function logoutEverywhere(userId: string, sessionId: string, deps: 
 
 /** AUTH-2. Works without a session (the link may be opened on another device). */
 export async function verifyEmail(token: string): Promise<void> {
-  const userId = await consumeToken(token, 'email_verification');
+  const { userId } = await consumeToken(token, 'email_verification');
   await getPrisma().user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
 }
 
@@ -143,7 +188,7 @@ export async function resendVerification(userId: string, appUrl: string): Promis
   const user = await getPrisma().user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
   if (user.emailVerifiedAt) return;
   await enforce(LIMITS.verifyResendPerUser, userId);
-  await sendVerificationEmail(user.email, appUrl, await issueToken(userId, 'email_verification'));
+  await sendVerificationEmail(user.email, appUrl, (await issueToken(userId, 'email_verification')).token);
 }
 
 /** AUTH-3. Same response whether or not the account exists (no enumeration). */
@@ -151,14 +196,14 @@ export async function requestPasswordReset(email: string, appUrl: string): Promi
   const { allowed } = await hit(LIMITS.resetPerEmail, email);
   if (!allowed) return RESET_REQUESTED; // silently drop; don't reveal anything
   const user = await getPrisma().user.findUnique({ where: { email }, select: { id: true } });
-  if (user) await sendPasswordResetEmail(email, appUrl, await issueToken(user.id, 'password_reset'));
+  if (user) await sendPasswordResetEmail(email, appUrl, (await issueToken(user.id, 'password_reset')).token);
   return RESET_REQUESTED;
 }
 
 /** AUTH-3: sets the password, clears lockout, signs out every session. */
 export async function confirmPasswordReset(token: string, password: string, ip: string): Promise<void> {
   assertAcceptablePassword(password);
-  const userId = await consumeToken(token, 'password_reset');
+  const { userId } = await consumeToken(token, 'password_reset');
   const passwordHash = await hashPassword(password);
   const prisma = getPrisma();
   const user = await prisma.$transaction(async (tx) => {

@@ -85,7 +85,7 @@ export function forTenant(tenantId: string) {
 ```
 
 - `TENANT_MODELS` is generated from the schema (every model with a `tenantId` field, minus the platform tables below) by `packages/db/scripts/generate-tenant-models.ts` during `pnpm generate`, so it can't go out of date.
-- **Platform tables with a `tenantId`** — `Domain`, `TenantMember`, `AuditLog`, `SlugRedirect`, `WebhookEvent` — are deliberately *not* RLS-scoped ([DATA-MODEL.md](./DATA-MODEL.md#entity-groups)): they're read before a tenant is known or span tenants. They're listed in `packages/db/src/platform-tables.ts`; adding to that list is a security decision that needs review.
+- **Platform tables with a `tenantId`** — `Domain`, `TenantMember`, `StaffInvitation`, `AuditLog`, `SlugRedirect`, `WebhookEvent` — are deliberately *not* RLS-scoped ([DATA-MODEL.md](./DATA-MODEL.md#entity-groups)): they're read before a tenant is known or span tenants. They're listed in `packages/db/src/platform-tables.ts`; adding to that list is a security decision that needs review.
 - On `create`, services still set `tenantId` explicitly; RLS's `WITH CHECK` rejects a wrong one.
 - For multi-step work, use an interactive transaction that sets `app.tenant_id` once at the start.
 
