@@ -98,6 +98,7 @@ services:
     env_file: .env
     depends_on:
       postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
       interval: 15s
@@ -109,6 +110,18 @@ services:
     env_file: .env
     depends_on:
       postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  redis:
+    image: redis:<major-version>
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
 
   postgres:
     image: postgres:<major-version>
@@ -129,6 +142,7 @@ volumes:
   caddy_data:
   caddy_config:
   pg_data:
+  redis_data:
 ```
 
 Notes:
@@ -146,6 +160,7 @@ Kept in `/srv/brandloomia/.env` and mirrored (names only) in `.env.example`.
 | Group | Variables |
 |---|---|
 | Database | `DATABASE_URL` (app role), `DATABASE_ADMIN_URL` (bypass role), `DATABASE_MIGRATE_URL` (owner role), `POSTGRES_SUPERUSER`, `POSTGRES_SUPERUSER_PASSWORD` |
+| Queue | `REDIS_URL=redis://redis:6379` |
 | Domains | `ROOT_DOMAIN=brandloomia.com`, `APP_URL`, `ADMIN_URL`, `HOOKS_URL`, `MEDIA_URL` |
 | Security | `SESSION_SECRET`, `ENCRYPTION_KEY` |
 | DNS/TLS | `CLOUDFLARE_API_TOKEN` (DNS edit, `brandloomia.com` zone only) |

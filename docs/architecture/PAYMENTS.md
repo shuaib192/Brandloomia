@@ -53,7 +53,7 @@ A factory returns the right implementation: `gatewayFor(provider, credentials)`.
 3. api: gateway.initializePayment(...) → redirectUrl
 4. Browser → gateway → pays → redirected to app.brandloomia.com/billing/return?ref=...
    (this page only polls GET /api/billing/invoices/:ref until paid; it never activates anything)
-5. Gateway → POST api-hooks.brandloomia.com/webhooks/platform/paystack
+5. Gateway → POST api-hooks.brandloomia.com/webhooks/paystack
 6. api: verify signature → store WebhookEvent (unique provider+eventId) → if duplicate, return 200 and stop
 7. api: gateway.verifyPayment(reference) — confirm amount, currency and status with the provider
 8. In one transaction: invoice → paid; Membership created or extended; AuditLog

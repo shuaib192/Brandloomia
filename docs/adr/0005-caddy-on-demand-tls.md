@@ -1,6 +1,6 @@
 # 0005 — Caddy with on-demand TLS for custom domains
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09)
 - **Date:** 2026-12-08
 - **Deciders:** Brandloomia founding team
 

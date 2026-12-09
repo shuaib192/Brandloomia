@@ -18,7 +18,7 @@ brandloomia/
 │   │       ├── plugins/             auth, tenant-context, rate-limit, errors
 │   │       ├── payments/            gateway interface + providers
 │   │       └── internal/            /internal/* routes (TLS ask, site resolve)
-│   └── worker/              Background jobs (pg-boss)
+│   └── worker/              Background jobs (BullMQ + Redis)
 │       └── src/jobs/<job-name>.ts
 ├── packages/
 │   ├── db/                  Prisma schema, migrations, seed, tenant client, check-rls
@@ -71,7 +71,7 @@ Package names use the `@brandloomia/` scope: `@brandloomia/db`, `@brandloomia/sh
 | `api` | `db`, `shared`, `email` | `templates`, `ui` |
 | `worker` | `db`, `shared`, `email` | `ui`, `templates` |
 
-Enforced with ESLint `no-restricted-imports` (and the admin DB client is importable only by admin routes and worker — see [MULTI-TENANCY.md](../architecture/MULTI-TENANCY.md#platform-level-access)).
+Enforced with ESLint `no-restricted-imports` (and the admin DB client is importable only by the api's admin module, the platform webhook handler and worker — see [MULTI-TENANCY.md](../architecture/MULTI-TENANCY.md#platform-level-access)).
 
 ## Root scripts (package.json)
 

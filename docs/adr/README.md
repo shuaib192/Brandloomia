@@ -25,7 +25,8 @@ Don't write one for small, easy-to-change choices (a lint rule, a UI library for
 | [0002](./0002-prisma-orm.md) | Prisma as the ORM | Accepted |
 | [0003](./0003-self-hosted-vps.md) | Host on our own VPS with Docker Compose | Accepted |
 | [0004](./0004-shared-db-tenant-scoping.md) | Shared database with tenantId scoping + RLS | Accepted |
-| [0005](./0005-caddy-on-demand-tls.md) | Caddy with on-demand TLS for custom domains | Proposed |
+| [0005](./0005-caddy-on-demand-tls.md) | Caddy with on-demand TLS for custom domains | Accepted |
+| [0006](./0006-bullmq-redis-jobs.md) | BullMQ on Redis for background jobs | Accepted |
 
 ## Template
 

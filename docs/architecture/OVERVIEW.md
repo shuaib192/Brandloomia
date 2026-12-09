@@ -36,7 +36,10 @@
 │                             ▼                         ▼          │
 │                      ┌───────────────────────────────────┐       │
 │                      │        PostgreSQL (+ RLS)         │       │
-│                      │   app data · sessions · job queue │       │
+│                      │   app data · sessions             │       │
+│                      └───────────────────────────────────┘       │
+│                      ┌───────────────────────────────────┐       │
+│                      │   Redis (BullMQ job queue)        │       │
 │                      └───────────────────────────────────┘       │
 └──────────────────────────────────────────────────────────────────┘
         │                   │                     │
@@ -53,7 +56,7 @@
 |---|---|---|---|
 | `apps/web` | Next.js (App Router) | `brandloomia.com` (marketing), `app.brandloomia.com` (tenant dashboard), `{slug}.brandloomia.com` and custom domains (tenant sites) | Routes by `Host` header. SSR/ISR for public pages. |
 | `apps/admin` | Next.js | `admin.brandloomia.com` | Separate app and session so admin auth is fully isolated (AUTH-6). Can be IP-restricted in Caddy. |
-| `apps/api` | Node.js + Fastify | Internal only (reached through `web`/`admin`, and `/webhooks/*` via Caddy) | All business logic and database access. |
+| `apps/api` | Node.js + Fastify | Internal only (reached through `web`/`admin`, and `/webhooks/*` via Caddy) | All business logic and database access, including the admin panel's endpoints (`modules/admin`). |
 | `apps/worker` | Node.js | — | Background jobs: emails, membership expiry, image processing, cache revalidation, cleanup. |
 
 | Package | Purpose |
@@ -134,7 +137,7 @@ Browser on adabakery.com → POST /api/storefront/checkout
 | Auth & sessions | `api` | [AUTH.md](./AUTH.md) |
 | Plans & limits | `api` | [PLANS-AND-GATING.md](./PLANS-AND-GATING.md) |
 | Validation | `packages/shared` (Zod), used by `api` and forms in `web` | [CONVENTIONS.md](../engineering/CONVENTIONS.md) |
-| Background work | `worker` + Postgres job queue | [TECH-STACK.md](./TECH-STACK.md#background-jobs) |
+| Background work | `worker` + BullMQ on Redis | [TECH-STACK.md](./TECH-STACK.md#background-jobs) |
 | Media | `api` (signed uploads) + object storage | [MEDIA-STORAGE.md](./MEDIA-STORAGE.md) |
 | Logging, errors | all apps | [MONITORING.md](../operations/MONITORING.md) |
 
@@ -147,5 +150,5 @@ The single VPS is fine for launch. In order, when needed:
 1. **Bigger VPS** (vertical scaling) — cheapest first step.
 2. **Move Postgres to its own server** (or a managed Postgres). Apps don't change; only `DATABASE_URL`.
 3. **CDN in front of media** (Cloudflare) — usually already in place with R2.
-4. **Second app server** running `web` + `api` + `worker`, behind a load balancer. Works because containers are stateless (sessions and jobs live in Postgres, files in object storage).
+4. **Second app server** running `web` + `api` + `worker`, behind a load balancer. Works because containers are stateless (sessions live in Postgres, jobs in Redis, files in object storage).
 5. **Read replica** for analytics queries.

@@ -11,14 +11,14 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Language | TypeScript (strict) | Decided | One language front to back; shared types | — |
 | Runtime | Node.js (current LTS) | Decided | Stack requirement | — |
 | Package manager | pnpm (workspaces) | Decided | Fast, strict, great monorepo support | [0001](../adr/0001-pnpm-monorepo.md) |
-| Monorepo tasks | Turborepo | Proposed | Cached builds/tests across packages | [0001](../adr/0001-pnpm-monorepo.md) |
+| Monorepo tasks | Turborepo | Decided | Cached builds/tests across packages | [0001](../adr/0001-pnpm-monorepo.md) |
 | Web framework | Next.js (App Router) | Decided | SSR/ISR for SEO; React for the dashboard | — |
-| API framework | Fastify | Proposed | Fast, mature, good TypeScript and schema support | — |
+| API framework | Fastify | Decided | Fast, mature, good TypeScript and schema support | — |
 | Database | PostgreSQL | Decided | Relational, JSONB, RLS | [0004](../adr/0004-shared-db-tenant-scoping.md) |
 | ORM | Prisma | Decided | Type safety, reliable migrations | [0002](../adr/0002-prisma-orm.md) |
-| Validation | Zod | Proposed | Shared schemas for API input, forms and JSONB fields | — |
+| Validation | Zod | Decided | Shared schemas for API input, forms and JSONB fields | — |
 | Hosting | Own VPS + Docker Compose | Decided | Cost and control | [0003](../adr/0003-self-hosted-vps.md) |
-| Reverse proxy / TLS | Caddy | Proposed | Automatic HTTPS, on-demand TLS for custom domains | [0005](../adr/0005-caddy-on-demand-tls.md) |
+| Reverse proxy / TLS | Caddy | Decided | Automatic HTTPS, on-demand TLS for custom domains | [0005](../adr/0005-caddy-on-demand-tls.md) |
 
 ## Frontend
 
@@ -39,18 +39,18 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 |---|---|---|
 | Password hashing | Argon2id | Proposed |
 | Sessions | Database-backed sessions, opaque token in httpOnly cookie | Proposed |
-| Background jobs | pg-boss (job queue in Postgres) — no Redis needed at first | Proposed |
+| Background jobs | BullMQ on Redis ([ADR-0006](../adr/0006-bullmq-redis-jobs.md)) | Decided |
 | Rate limiting | `@fastify/rate-limit` (in-memory while single server; Redis store when scaling out) | Proposed |
 | Email sending | Provider API (see D-4) + React Email for templates | Proposed |
 | PDF invoices | `@react-pdf/renderer` or Playwright HTML→PDF in worker | Proposed |
 | Image processing | sharp (in worker) | Proposed |
 | Encryption of secrets | AES-256-GCM via Node `crypto`, key from env | Proposed |
-| Logging | pino (JSON logs) | Proposed |
+| Logging | pino (JSON logs) | Decided |
 | Error tracking | Sentry | Decided (PRD) |
 
 ### Background jobs
 
-pg-boss stores jobs in Postgres, so the stack stays small: **no Redis on day one**. Jobs:
+Jobs run on **BullMQ backed by Redis** (decided 2026-12-09, replacing the earlier pg-boss proposal). Redis runs as its own Compose service with AOF persistence and `maxmemory-policy noeviction` (BullMQ requires it). Repeatable jobs handle the crons. Jobs:
 
 | Job | Trigger |
 |---|---|
@@ -62,7 +62,12 @@ pg-boss stores jobs in Postgres, so the stack stays small: **no Redis on day one
 | `tenant.hard-delete` | 30 days after soft delete |
 | `domain.recheck` | Hourly for pending custom domains |
 
-If job volume grows a lot, switch to BullMQ + Redis; the job interface in `apps/worker` should hide which queue is used.
+Rules:
+
+- Enqueue through a small job interface in `packages/shared` (job names + Zod payload schemas) so `api` and `worker` agree on payloads.
+- Payloads carry IDs (`tenantId`, `orderId`), never secrets or full personal data.
+- Jobs must be idempotent (they can run more than once). Postgres stays the source of truth; Redis only holds queue state.
+- When enqueueing after a DB write, enqueue **after** the transaction commits.
 
 ## Infrastructure & services
 

@@ -40,6 +40,7 @@ Fill in at least:
 | `DATABASE_URL` | `postgresql://brandloomia_app:app@localhost:5432/brandloomia` |
 | `DATABASE_ADMIN_URL` | `postgresql://brandloomia_admin:admin@localhost:5432/brandloomia` |
 | `DATABASE_MIGRATE_URL` | `postgresql://brandloomia_owner:owner@localhost:5432/brandloomia` |
+| `REDIS_URL` | `redis://localhost:6379` |
 | `ROOT_DOMAIN` | `localhost:3000` |
 | `SESSION_SECRET` | any long random string (`openssl rand -hex 32`) |
 | `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`) |
@@ -52,7 +53,7 @@ Fill in at least:
 ## 4. Start services and set up the database
 
 ```bash
-pnpm services:up      # docker compose -f docker-compose.dev.yml up -d  (Postgres + MinIO + Mailpit)
+pnpm services:up      # docker compose -f docker-compose.dev.yml up -d  (Postgres + Redis + MinIO + Mailpit)
 pnpm db:migrate       # apply migrations (incl. RLS policies and DB roles)
 pnpm db:seed          # plans, an admin user, demo tenants
 ```
@@ -98,7 +99,7 @@ Seeded logins are printed at the end of `pnpm db:seed`.
 Payment gateways need a public URL to send webhooks to.
 
 1. Start a tunnel to the API: `cloudflared tunnel --url http://localhost:4000` (or `ngrok http 4000`).
-2. Copy the public URL into your **test-mode** gateway dashboard as the webhook URL, e.g. `https://<random>.trycloudflare.com/webhooks/platform/paystack`.
+2. Copy the public URL into your **test-mode** gateway dashboard as the webhook URL, e.g. `https://<random>.trycloudflare.com/webhooks/paystack`.
 3. Pay with the gateway's test card. Watch the API logs.
 
 ## Troubleshooting

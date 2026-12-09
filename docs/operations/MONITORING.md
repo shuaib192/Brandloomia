@@ -15,14 +15,14 @@ Keep it simple at launch. Every alert should go to at least one person's phone.
 | TLS certificates | Uptime monitor's SSL check | Expires in < 14 days (Caddy should renew at ~30 days) |
 | Webhook failures | Sentry + count of failed `WebhookEvent`s | Any signature failure spike, or processing errors |
 | Email failures | Failed `email.send` jobs | > 5 in an hour |
-| Job queue backlog | pg-boss queue size check | > 500 pending for 10 min |
+| Job queue backlog | BullMQ queue size check (waiting + failed) | > 500 pending for 10 min |
 
 ## Health endpoints
 
 | Endpoint | Checks |
 |---|---|
 | `GET /health` (api) | Process is up — used by Docker healthcheck |
-| `GET /health/ready` (api) | Can query Postgres; job queue reachable |
+| `GET /health/ready` (api) | Can query Postgres; Redis reachable |
 | `GET /api/health` (web) | Next.js up and can reach the API |
 
 ## Logs

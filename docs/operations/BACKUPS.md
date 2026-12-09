@@ -11,6 +11,7 @@
 | Caddy certificates (`caddy_data`) | Tar of the volume, uploaded | Weekly | 4 |
 | `.env` | Copy in the team password manager | On every change | — |
 | Media files | Already in object storage; enable bucket versioning | — | 30 days of versions |
+| Redis (job queue) | Not backed up. AOF persistence survives restarts; jobs are idempotent and Postgres is the source of truth | — | — |
 
 Start with nightly `pg_dump` (simple, required for launch). Add WAL archiving before you have paying customers who'd be hurt by losing up to a day of orders — the PRD asks for point-in-time recovery.
 

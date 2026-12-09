@@ -90,10 +90,12 @@ export function forTenant(tenantId: string) {
 
 ### Platform-level access
 
-Some code legitimately works across tenants: admin panel, membership expiry job, platform analytics. It uses a **separate client** (`prismaAdmin`) that connects as a database role with `BYPASSRLS`. Rules:
+Some code legitimately works across tenants: admin panel, membership expiry job, platform analytics, and the platform billing webhook (it finds the invoice by reference before the tenant is known). It uses a **separate client** (`prismaAdmin`) that connects as a database role with `BYPASSRLS`. Rules:
 
-- Only importable from `apps/admin`'s API routes and `apps/worker` (enforced by an ESLint `no-restricted-imports` rule).
-- Every write through it in the admin panel creates an `AuditLog` row.
+- `apps/admin` (Next.js) never touches the database. Its endpoints live in `apps/api/src/modules/admin/`, behind admin-session auth (AUTH-6).
+- `prismaAdmin` is importable only from `apps/api/src/modules/admin/**`, the platform webhook handler in `apps/api/src/modules/webhooks/**`, and `apps/worker` (enforced by an ESLint `no-restricted-imports` rule).
+- Use it for the cross-tenant lookup only. Once the tenant is known, switch to `forTenant(tenantId)` for the rest of the work.
+- Every write through it creates an `AuditLog` row.
 
 ---
 
@@ -105,7 +107,7 @@ Some code legitimately works across tenants: admin panel, membership expiry job,
 |---|---|---|
 | `brandloomia_owner` | Migrations only | Owns tables |
 | `brandloomia_app` | `api` | CRUD, **subject to RLS** (no `BYPASSRLS`) |
-| `brandloomia_admin` | Admin routes, worker | CRUD with `BYPASSRLS` |
+| `brandloomia_admin` | `api` admin module + platform webhook, worker | CRUD with `BYPASSRLS` |
 
 Because tables are owned by `brandloomia_owner` and RLS is **forced**, the app role can't skip policies.
 
