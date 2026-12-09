@@ -71,7 +71,7 @@ apps/api/src/modules/<name>/
 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`, and all must pass before saying a task is done. If any fail or can't run, say so and show the output.
 
 ## Git
-- Never add a `Co-Authored-By: Claude` (or any Claude attribution) trailer to commit messages. Turned off in `.claude/settings.json` (`attribution.commit: ""`).
+- Never add a `Co-Authored-By: Claude` (or any Claude attribution) trailer to commit messages. To turn it off in Claude Code itself, set `"attribution": { "commit": "" }` in your user settings (`~/.claude/settings.json`).
 
 ## Secrets
 - Never commit `.env`, keys, gateway credentials or any secret. Keep `.env.example` up to date with placeholder values only.
