@@ -1,0 +1,12 @@
+// Brandloomia data model — see docs/architecture/DATA-MODEL.md.
+// Every tenant-owned model needs a tenantId and an RLS policy in its migration
+// (docs/architecture/MULTI-TENANCY.md#rls-policy-template).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

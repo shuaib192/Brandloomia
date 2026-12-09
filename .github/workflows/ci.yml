@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: brandloomia
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d brandloomia"
+          --health-interval 5s
+          --health-retries 10
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://brandloomia_app:app@localhost:5432/brandloomia
+      DATABASE_ADMIN_URL: postgresql://brandloomia_admin:admin@localhost:5432/brandloomia
+      DATABASE_MIGRATE_URL: postgresql://brandloomia_owner:owner@localhost:5432/brandloomia
+      REDIS_URL: redis://localhost:6379
+      ROOT_DOMAIN: localhost:3000
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Reject non-pnpm lockfiles (ADR-0001)
+        run: |
+          if [ -e package-lock.json ] || [ -e yarn.lock ]; then
+            echo "Only pnpm-lock.yaml may be committed." && exit 1
+          fi
+
+      - uses: pnpm/action-setup@v6 # reads "packageManager" from package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create database roles
+        run: psql "postgresql://postgres:postgres@localhost:5432/brandloomia" -v ON_ERROR_STOP=1 -f infra/docker/postgres-init/01-roles.sql
+
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test

@@ -45,15 +45,17 @@ Fill in at least:
 | `SESSION_SECRET` | any long random string (`openssl rand -hex 32`) |
 | `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`) |
 | `EMAIL_PROVIDER` | `console` (prints emails to the terminal) |
-| `STORAGE_*` | local MinIO values from `.env.example` |
+| `STORAGE_*` | not needed yet (see note below) |
 | `PAYSTACK_SECRET_KEY` | your **test** key (optional until you work on billing) |
 
 > Never commit `.env`. Only `.env.example` (with fake values) is committed.
 
+> **Local object storage:** not run locally yet. MinIO no longer publishes community Docker images, so we'll add **RustFS** (S3-compatible, console on :9001) to `docker-compose.dev.yml` in M1 when media uploads are built. Until then the `STORAGE_*` variables stay commented out in `.env.example`.
+
 ## 4. Start services and set up the database
 
 ```bash
-pnpm services:up      # docker compose -f docker-compose.dev.yml up -d  (Postgres + Redis + MinIO + Mailpit)
+pnpm services:up      # docker compose -f docker-compose.dev.yml up -d  (Postgres + Redis + Mailpit)
 pnpm db:migrate       # apply migrations (incl. RLS policies and DB roles)
 pnpm db:seed          # plans, an admin user, demo tenants
 ```
@@ -72,7 +74,6 @@ pnpm dev              # runs web, admin, api and worker together via Turborepo
 | http://admin.localhost:3001 | Admin panel |
 | http://localhost:4000/health | API health check |
 | http://localhost:8025 | Mailpit (see emails sent locally) |
-| http://localhost:9001 | MinIO console (local object storage) |
 
 Seeded logins are printed at the end of `pnpm db:seed`.
 
@@ -107,7 +108,8 @@ Payment gateways need a public URL to send webhooks to.
 | Problem | Fix |
 |---|---|
 | `pnpm: command not found` | `corepack enable`, then open a new terminal |
-| Port 5432 in use | Stop your local Postgres, or change the port in `docker-compose.dev.yml` and `.env` |
+| Port 5432 in use | Stop your local Postgres, or set `POSTGRES_PORT=5433` in `.env` and use port 5433 in the three `DATABASE_*` URLs |
+| Port 6379 in use | Set `REDIS_PORT=6380` in `.env` and use it in `REDIS_URL` |
 | Tenant site shows 404 | Check `ROOT_DOMAIN` matches the URL you're using; re-run `pnpm db:seed` |
 | Queries return nothing | You may be using `forTenant` without the right tenant, or RLS has no `app.tenant_id` — see [MULTI-TENANCY.md](../architecture/MULTI-TENANCY.md) |
 | Prisma types out of date | `pnpm --filter @brandloomia/db generate` |

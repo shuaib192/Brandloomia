@@ -40,6 +40,7 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Password hashing | Argon2id | Proposed |
 | Sessions | Database-backed sessions, opaque token in httpOnly cookie | Proposed |
 | Background jobs | BullMQ on Redis ([ADR-0006](../adr/0006-bullmq-redis-jobs.md)) | Decided |
+| Redis client | ioredis (required by BullMQ 6; one client per worker with `maxRetriesPerRequest: null`) | Decided |
 | Rate limiting | `@fastify/rate-limit` (in-memory while single server; Redis store when scaling out) | Proposed |
 | Email sending | Provider API (see D-4) + React Email for templates | Proposed |
 | PDF invoices | `@react-pdf/renderer` or Playwright HTML→PDF in worker | Proposed |
@@ -91,3 +92,12 @@ Rules:
 | Performance | Lighthouse CI on the three templates |
 
 See [TESTING.md](../engineering/TESTING.md).
+
+## Tooling
+
+| Need | Choice | Status |
+|---|---|---|
+| Type checking | TypeScript, pinned to 6.0.x until typescript-eslint supports 7 | Decided |
+| Run TypeScript directly (dev servers, seed, scripts) | tsx | Decided |
+| Linting | ESLint (flat config) + `@eslint/js` recommended + typescript-eslint, shared from `packages/config` | Decided |
+| Formatting | Prettier, shared from `packages/config` | Decided |

@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Dependencies allowed to run install scripts (pnpm blocks all others).
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  # Optional native speed-up for BullMQ's msgpackr; prebuilt binaries are used without it.
+  msgpackr-extract: false

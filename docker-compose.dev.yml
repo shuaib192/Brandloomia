@@ -1,0 +1,47 @@
+# Local services for development — docs/engineering/LOCAL-SETUP.md.
+# Ports are bound to 127.0.0.1 only. Object storage (RustFS) is added in M1.
+name: brandloomia-dev
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: brandloomia
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # set POSTGRES_PORT in .env if 5432 is taken
+    volumes:
+      - pg_data:/var/lib/postgresql
+      # Creates brandloomia_owner / _app / _admin roles on first start only.
+      - ./infra/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d brandloomia"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379" # set REDIS_PORT in .env if 6379 is taken
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # web UI
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      retries: 5
+
+volumes:
+  pg_data:
+  redis_data:

@@ -1,0 +1,6 @@
+{
+  "extends": "@brandloomia/config/tsconfig/nextjs.json",
+  "compilerOptions": { "types": ["node", "react", "react-dom"] },
+  "include": ["next-env.d.ts", "src", "*.config.ts", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
