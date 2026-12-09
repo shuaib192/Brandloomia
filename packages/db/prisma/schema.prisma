@@ -21,16 +21,41 @@ datasource db {
 // ─── Platform ────────────────────────────────────────────────────────────────
 
 model User {
-  id              String    @id @default(uuid()) @db.Uuid
-  email           String    @unique // stored lower-cased
-  name            String?
-  passwordHash    String? // Argon2id; null until set (e.g. future OAuth-only users)
-  emailVerifiedAt DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String    @unique // stored lower-cased
+  name              String?
+  passwordHash      String? // Argon2id; null until set (e.g. future OAuth-only users)
+  emailVerifiedAt   DateTime?
+  // Lockout after repeated failed logins (AUTH.md#rate-limiting-auth-10)
+  failedLoginCount  Int       @default(0)
+  lockedUntil       DateTime?
+  passwordChangedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   memberships TenantMember[]
   sessions    Session[]
+  tokens      UserToken[]
+}
+
+// Single-use email verification / password reset tokens. Only the SHA-256 hash is stored.
+model UserToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  type      UserTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+enum UserTokenType {
+  email_verification
+  password_reset
 }
 
 // Platform-user sessions (AUTH.md#sessions). Only the SHA-256 hash of the token is stored.
@@ -129,16 +154,16 @@ enum DomainStatus {
 
 // Platform table (no RLS): sensitive actions by owners, admins and the system (SECURITY.md).
 model AuditLog {
-  id         String     @id @default(uuid()) @db.Uuid
-  tenantId   String?    @db.Uuid
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String?   @db.Uuid
   actorType  ActorType
-  actorId    String?    @db.Uuid
+  actorId    String?   @db.Uuid
   action     String // e.g. "tenant.created", "admin.impersonation.started"
   targetType String?
   targetId   String?
-  metadata   Json       @default("{}")
+  metadata   Json      @default("{}")
   ip         String?
-  createdAt  DateTime   @default(now())
+  createdAt  DateTime  @default(now())
 
   @@index([tenantId, createdAt])
   @@index([actorType, actorId, createdAt])

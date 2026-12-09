@@ -1,0 +1,164 @@
+import { ErrorResponse } from '@brandloomia/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { requireDashboardHost, requireUser } from '../../plugins/guards.js';
+import { API_TAGS } from '../../plugins/openapi.js';
+import {
+  LoginInput,
+  MeResponse,
+  MessageResponse,
+  PasswordChangeInput,
+  PasswordResetConfirmInput,
+  PasswordResetRequestInput,
+  SignupInput,
+  SwitchTenantInput,
+  TokenInput,
+} from './schemas.js';
+import * as auth from './service.js';
+
+const tags = [API_TAGS.auth];
+const errors = { 400: ErrorResponse, 401: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse };
+
+function deps(request: FastifyRequest, reply: FastifyReply): auth.AuthDeps {
+  const { rootDomain, appUrl } = request.server.appConfig;
+  return {
+    reply,
+    cookie: request.server.sessionCookie,
+    rootDomain,
+    appUrl,
+    ip: request.ip,
+    ...(request.headers['user-agent'] ? { userAgent: request.headers['user-agent'] } : {}),
+  };
+}
+
+// All auth routes live on the dashboard host (app.<root>), where the host-only bl_session cookie is.
+export const authRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.addHook('preHandler', requireDashboardHost);
+
+  app.post(
+    '/auth/signup',
+    {
+      schema: {
+        tags,
+        summary: 'Sign up and create the first tenant (AUTH-1, TEN-1)',
+        description: 'Creates the user, their tenant + subdomain, logs them in (sets `bl_session`) and emails a verification link.',
+        body: SignupInput,
+        response: { 201: MeResponse, ...errors },
+      },
+    },
+    async (request, reply) => reply.code(201).send(await auth.signup(request.body, deps(request, reply))),
+  );
+
+  app.post(
+    '/auth/login',
+    {
+      schema: {
+        tags,
+        summary: 'Log in (AUTH-1, AUTH-10)',
+        description: '5 attempts / 15 min per email, 20 / 15 min per IP; 10 failures lock the account for 30 minutes.',
+        body: LoginInput,
+        response: { 200: MeResponse, ...errors },
+      },
+    },
+    async (request, reply) => auth.login(request.body, deps(request, reply)),
+  );
+
+  app.post(
+    '/auth/logout',
+    { preHandler: [requireUser], schema: { tags, summary: 'Log out this session', response: { 200: MessageResponse, ...errors } } },
+    async (request, reply) => {
+      await auth.logout(request.session!.id, deps(request, reply));
+      return { message: 'Logged out' };
+    },
+  );
+
+  app.post(
+    '/auth/logout-all',
+    { preHandler: [requireUser], schema: { tags, summary: 'Log out everywhere', response: { 200: MessageResponse, ...errors } } },
+    async (request, reply) => {
+      await auth.logoutEverywhere(request.session!.userId, request.session!.id, deps(request, reply));
+      return { message: 'Logged out of all devices' };
+    },
+  );
+
+  app.get(
+    '/auth/me',
+    { preHandler: [requireUser], schema: { tags, summary: 'Current user, their tenants and the active tenant', response: { 200: MeResponse, ...errors } } },
+    async (request) =>
+      auth.getMe(request.session!.userId, request.tenant?.id ?? null, request.session!.impersonatedBy !== null),
+  );
+
+  app.post(
+    '/auth/active-tenant',
+    {
+      preHandler: [requireUser],
+      schema: { tags, summary: "Switch the dashboard's active tenant", body: SwitchTenantInput, response: { 200: MeResponse, ...errors } },
+    },
+    async (request) => {
+      await auth.switchActiveTenant(request.session!.userId, request.session!.id, request.body.tenantId);
+      return auth.getMe(request.session!.userId, request.body.tenantId, request.session!.impersonatedBy !== null);
+    },
+  );
+
+  app.post(
+    '/auth/email/verify',
+    { schema: { tags, summary: 'Verify email with the token from the link (AUTH-2)', body: TokenInput, response: { 200: MessageResponse, ...errors } } },
+    async (request) => {
+      await auth.verifyEmail(request.body.token);
+      return { message: 'Email verified' };
+    },
+  );
+
+  app.post(
+    '/auth/email/resend',
+    { preHandler: [requireUser], schema: { tags, summary: 'Resend the verification email (3/hour)', response: { 200: MessageResponse, ...errors } } },
+    async (request) => {
+      await auth.resendVerification(request.session!.userId, request.server.appConfig.appUrl);
+      return { message: 'If your email is unverified, a new link is on its way' };
+    },
+  );
+
+  app.post(
+    '/auth/password/forgot',
+    {
+      schema: {
+        tags,
+        summary: 'Request a password reset email (AUTH-3)',
+        description: 'Always returns 202 with the same message, whether or not the account exists.',
+        body: PasswordResetRequestInput,
+        response: { 202: MessageResponse, ...errors },
+      },
+    },
+    async (request, reply) =>
+      reply.code(202).send({ message: await auth.requestPasswordReset(request.body.email, request.server.appConfig.appUrl) }),
+  );
+
+  app.post(
+    '/auth/password/reset',
+    {
+      schema: {
+        tags,
+        summary: 'Set a new password with the reset token (AUTH-3)',
+        description: 'Signs out every session; the user logs in again with the new password.',
+        body: PasswordResetConfirmInput,
+        response: { 200: MessageResponse, ...errors },
+      },
+    },
+    async (request) => {
+      await auth.confirmPasswordReset(request.body.token, request.body.password, request.ip);
+      return { message: 'Password updated. Log in with your new password.' };
+    },
+  );
+
+  app.post(
+    '/auth/password/change',
+    {
+      preHandler: [requireUser],
+      schema: { tags, summary: 'Change password (signs out other sessions)', body: PasswordChangeInput, response: { 200: MessageResponse, ...errors } },
+    },
+    async (request) => {
+      await auth.changePassword(request.session!.userId, request.session!.id, request.body, request.ip);
+      return { message: 'Password changed' };
+    },
+  );
+};

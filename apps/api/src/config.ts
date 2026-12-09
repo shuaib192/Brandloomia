@@ -9,6 +9,8 @@ const Env = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   // Platform root domain, with port in dev (e.g. "localhost:3000", "brandloomia.com").
   ROOT_DOMAIN: z.string().min(1).default('localhost:3000'),
+  // Dashboard origin used in email links. Default: http(s)://app.<ROOT_DOMAIN>.
+  APP_URL: z.url().optional(),
   SENTRY_DSN: z.url().optional(),
   RELEASE: z.string().optional(),
 });

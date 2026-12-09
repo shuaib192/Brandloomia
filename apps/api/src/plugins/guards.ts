@@ -14,6 +14,13 @@ export const STAFF_PERMISSIONS = [
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 
+/** Platform-user (dashboard) routes only exist on app.<root>; elsewhere they 404. */
+export async function requireDashboardHost(request: FastifyRequest): Promise<void> {
+  if (request.hostInfo.kind !== 'platform' || request.hostInfo.app !== 'dashboard') {
+    throw new AppError('NOT_FOUND', 'Not found');
+  }
+}
+
 export async function requireUser(request: FastifyRequest): Promise<void> {
   if (!request.session) throw new AppError('UNAUTHENTICATED', 'Log in to continue');
 }

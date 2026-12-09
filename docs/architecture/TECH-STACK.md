@@ -37,7 +37,7 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 
 | Need | Choice | Status |
 |---|---|---|
-| Password hashing | Argon2id | Proposed |
+| Password hashing | Argon2id via `@node-rs/argon2` (prebuilt, no install scripts; m=19 MiB, t=2, p=1) | Decided |
 | Sessions | Database-backed sessions, opaque token in httpOnly cookie (`@fastify/cookie`) | Decided |
 | Background jobs | BullMQ on Redis ([ADR-0006](../adr/0006-bullmq-redis-jobs.md)) | Decided |
 | Redis client | ioredis (required by BullMQ 6; one client per worker with `maxRetriesPerRequest: null`) | Decided |

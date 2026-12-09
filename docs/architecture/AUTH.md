@@ -103,6 +103,31 @@ Owners pass every `requirePermission` check.
 
 ---
 
+## Platform-user API (implemented)
+
+Served by `apps/api/src/modules/auth` on the dashboard host only (`app.<root>`; 404 elsewhere). Browsers call them through `web` as `/api/auth/...`. Full schemas: `/docs` (dev/staging).
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `POST /auth/signup` | — | `{ email, password, name?, tenant: { name, slug } }` → user + tenant + subdomain + site + owner membership in one transaction (TEN-1); logs in; emails a verification link. 5/hour per IP. |
+| `POST /auth/login` | — | 5 / 15 min per email, 20 / 15 min per IP; 10 failures lock the account for 30 min. Same error for unknown email and wrong password. |
+| `POST /auth/logout`, `POST /auth/logout-all` | session | |
+| `GET /auth/me` | session | User, their tenants, active tenant. |
+| `POST /auth/active-tenant` | session | Switch tenant; must be a member of an active tenant. |
+| `POST /auth/email/verify` | — | `{ token }` from the link. Single use, 24 h. |
+| `POST /auth/email/resend` | session | 3/hour per user. |
+| `POST /auth/password/forgot` | — | Always `202` with the same message. 3/hour per email (excess silently dropped). |
+| `POST /auth/password/reset` | — | `{ token, password }`. Single use, 1 h. Signs out every session, clears lockout, marks the email verified. |
+| `POST /auth/password/change` | session | Needs the current password; signs out other sessions. |
+| `GET /tenants/slug-availability?slug=` | — | `{ available, reason?: invalid \| reserved \| taken }` for the onboarding form. |
+
+**Frontend pages the emails link to** (dashboard, `APP_URL`): `/verify-email?token=…` → `POST /api/auth/email/verify`; `/reset-password?token=…` → `POST /api/auth/password/reset`.
+
+Implementation notes:
+- Email- and user-keyed limits use Redis counters (`apps/api/src/lib/limiter.ts`) so they hold across API instances; the global per-IP limit stays in memory.
+- Signup with an existing email returns `409` with a field error. That reveals that the account exists, which is the usual trade-off for signup UX (password reset never reveals it). The lockout message also only appears for real accounts.
+- Emails carrying one-time links are deleted from the queue as soon as they're sent.
+
 ## Google OAuth (AUTH-4, v1.1)
 
 For platform users only. Link to an existing `User` by verified email; otherwise create one.

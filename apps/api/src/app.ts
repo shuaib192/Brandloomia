@@ -4,7 +4,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { SessionCookieOptions } from './auth/sessions.js';
 import { closeQueue } from './lib/queue.js';
+import { authRoutes } from './modules/auth/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { tenantRoutes } from './modules/tenants/routes.js';
 import { csrfProtection } from './plugins/csrf.js';
 import { errorHandling } from './plugins/errors.js';
 import { openApiDocs } from './plugins/openapi.js';
@@ -15,6 +17,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Cookie options for createSession/destroySession (AUTH.md#sessions). */
     sessionCookie: SessionCookieOptions;
+    appConfig: { rootDomain: string; appUrl: string };
   }
 }
 
@@ -28,6 +31,8 @@ export interface BuildAppOptions {
   secureCookies?: boolean;
   /** Global per-IP rate limit; tests may turn it off. */
   rateLimit?: boolean;
+  /** Dashboard origin for email links. Default: http(s)://app.<rootDomain>. */
+  appUrl?: string;
 }
 
 // Never log secrets or personal data (SECURITY.md#data-protection).
@@ -44,6 +49,7 @@ export async function buildApp({
   rootDomain = 'localhost:3000',
   secureCookies = false,
   rateLimit = true,
+  appUrl,
 }: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: logLevel, redact: { paths: REDACT, censor: '[redacted]' } },
@@ -62,10 +68,16 @@ export async function buildApp({
   if (rateLimit) await rateLimiting(app);
   await app.register(cookie);
   app.decorate('sessionCookie', { secure: secureCookies });
+  app.decorate('appConfig', {
+    rootDomain,
+    appUrl: (appUrl ?? `${secureCookies ? 'https' : 'http'}://app.${rootDomain}`).replace(/\/$/, ''),
+  });
   csrfProtection(app);
   requestContext(app, { rootDomain });
 
   await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await app.register(tenantRoutes);
 
   app.addHook('onClose', async () => {
     await Promise.all([disconnectPrisma(), closeQueue()]);

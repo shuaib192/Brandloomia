@@ -22,6 +22,11 @@ export function errorHandling(app: FastifyInstance): void {
       );
     }
 
+    // Unique-constraint race (e.g. two signups claiming one slug at once) → 409, not 500.
+    if ((error as { code?: unknown }).code === 'P2002') {
+      return reply.code(409).send(errorBody('CONFLICT', 'That already exists'));
+    }
+
     const status = error.statusCode ?? 500;
     if (status >= 500) {
       request.log.error({ err: error }, 'unhandled error');

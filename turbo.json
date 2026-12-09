@@ -22,7 +22,8 @@
     "SMTP_SECURE",
     "SENTRY_DSN",
     "RELEASE",
-    "WORKER_CONCURRENCY"
+    "WORKER_CONCURRENCY",
+    "APP_URL"
   ],
   "tasks": {
     "generate": {

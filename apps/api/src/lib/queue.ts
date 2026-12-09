@@ -24,12 +24,14 @@ function getQueue(): Queue {
 export async function enqueue<N extends JobName>(
   name: N,
   payload: JobPayload<N>,
-  options: { jobId?: string; delayMs?: number } = {},
+  options: { jobId?: string; delayMs?: number; removeOnComplete?: boolean } = {},
 ): Promise<string | undefined> {
   const data = JobPayloads[name].parse(payload);
   const job = await getQueue().add(name, data, {
     ...(options.jobId ? { jobId: options.jobId } : {}), // dedupe key
     ...(options.delayMs ? { delay: options.delayMs } : {}),
+    // true for jobs carrying one-time links, so they don't linger in Redis after sending
+    ...(options.removeOnComplete ? { removeOnComplete: true } : {}),
   });
   return job.id;
 }

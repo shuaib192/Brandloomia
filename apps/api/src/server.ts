@@ -8,6 +8,7 @@ const app = await buildApp({
   docs: apiDocsEnabled(env),
   rootDomain: env.ROOT_DOMAIN,
   secureCookies: env.APP_ENV !== 'development',
+  ...(env.APP_URL ? { appUrl: env.APP_URL } : {}),
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
