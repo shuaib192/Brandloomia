@@ -21,6 +21,7 @@ export const PlanFeatures = z
   .meta({ id: 'PlanFeatures' });
 export type PlanFeatures = z.infer<typeof PlanFeatures>;
 export type FeatureKey = keyof PlanFeatures;
+export const FeatureKey = z.enum(Object.keys(PlanFeatures.shape) as [FeatureKey, ...FeatureKey[]]);
 export const FEATURE_KEYS = Object.keys(PlanFeatures.shape) as FeatureKey[];
 
 /** null = unlimited. */

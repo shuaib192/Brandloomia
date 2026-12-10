@@ -22,7 +22,7 @@ export function client(app: FastifyInstance, { host = DASHBOARD, cookieName = 'b
   let cookie: string | undefined;
 
   async function send(
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     payload?: unknown,
   ): Promise<LightMyRequestResponse> {
@@ -55,6 +55,7 @@ export function client(app: FastifyInstance, { host = DASHBOARD, cookieName = 'b
     },
     get: (url: string) => send('GET', url),
     post: (url: string, payload?: unknown) => send('POST', url, payload ?? {}),
+    put: (url: string, payload?: unknown) => send('PUT', url, payload ?? {}),
     patch: (url: string, payload?: unknown) => send('PATCH', url, payload ?? {}),
     delete: (url: string) => send('DELETE', url),
   };

@@ -15,6 +15,9 @@ import { upgradeForLimit } from './entitlement.js';
 import { AppError } from './errors.js';
 
 const MiB = 1024 * 1024;
+/** Storage counts pending uploads (they hold their space, like invites hold seats) but not
+ *  failed or deleted ones. */
+const MEDIA_COUNTED = { deletedAt: null, status: { not: 'failed' as const } };
 
 /**
  * Limits that block creation. `ordersPerMonth` is never enforced: on hitting it the order is
@@ -55,7 +58,7 @@ export async function countUsage(tx: Tx, tenant: LimitContext['tenant'], limit: 
       return members + pending;
     }
     case 'storageMb': {
-      const { _sum } = await tx.mediaAsset.aggregate({ where: { deletedAt: null }, _sum: { bytes: true } });
+      const { _sum } = await tx.mediaAsset.aggregate({ where: MEDIA_COUNTED, _sum: { bytes: true } });
       return Math.ceil((_sum.bytes ?? 0) / MiB);
     }
     case 'ordersPerMonth': {
@@ -69,7 +72,7 @@ export async function countUsage(tx: Tx, tenant: LimitContext['tenant'], limit: 
 }
 
 async function storageBytes(tx: Tx): Promise<number> {
-  const { _sum } = await tx.mediaAsset.aggregate({ where: { deletedAt: null }, _sum: { bytes: true } });
+  const { _sum } = await tx.mediaAsset.aggregate({ where: MEDIA_COUNTED, _sum: { bytes: true } });
   return _sum.bytes ?? 0;
 }
 

@@ -781,7 +781,7 @@ enum SettlementStatus {
 model Site {
   id               String     @id @default(uuid()) @db.Uuid
   tenantId         String     @unique @db.Uuid
-  templateKey      String     @default("classic-business")
+  templateKey      String     @default("classic") // TemplateKey: classic | storefront | creative
   status           SiteStatus @default(draft)
   theme            Json       @default("{}") // Zod: SiteTheme
   settings         Json       @default("{}") // Zod: SiteSettings (contact details, socials, cookie consent)

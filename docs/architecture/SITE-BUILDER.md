@@ -39,7 +39,7 @@ export const heroSection = defineSection({
     slides: z.array(z.object({
       heading: z.string().max(120),
       subheading: z.string().max(280).optional(),
-      imageId: z.string().uuid().optional(),     // MediaAsset id, never a raw URL
+      image: ImageRef.optional(),                // { mediaId, alt }: MediaAsset id, never a raw URL
       cta: z.object({ label: z.string().max(40), href: LinkSchema }).optional(),
     })).min(1).max(5),
   }),
@@ -61,7 +61,7 @@ And one renderer per template in `packages/templates/<template>/sections/Hero.ts
 | `faq` | pulls from `Faq` |
 | `contact` | form (sends email to tenant; spam-protected with honeypot + rate limit), map embed, details |
 | `cta` | heading + button |
-| `blog-list` | latest N posts |
+| `blog-list` | latest N posts — `requiresFeature: 'blog'` |
 | `product-grid` | featured/category products — `requiresFeature: 'ecommerce'` |
 
 ### Adding a new section type (checklist)
@@ -71,6 +71,13 @@ And one renderer per template in `packages/templates/<template>/sections/Hero.ts
 4. Editor form in `apps/web` dashboard (generated from schema where possible).
 5. Test: schema accepts defaults; renders in each template without errors.
 
+Implemented in `packages/shared/src/sections/` (`sectionRegistry`, `parseSectionData`). Shared building blocks live in `sections/common.ts`:
+- **`ImageRef`** `{ mediaId, alt }`: every content image carries required alt text (see Accessibility).
+- **`Button`** `{ label, href: Link }`.
+- **`RichText`**: the allow-listed Tiptap JSON below.
+
+Section data is validated on every write. Every `mediaId` and `pageId` it contains must exist in the tenant (400 otherwise); product and category ids get the same check when those modules exist. A section whose type needs a plan feature can't be added or edited without it, but can still be hidden or deleted after a downgrade.
+
 ### Links inside sections
 
 `LinkSchema` is either `{ kind: 'page', pageId }`, `{ kind: 'product', productId }` or `{ kind: 'url', url }` with `url` restricted to `https:`, `mailto:`, `tel:`. Internal links survive slug changes because they store IDs.
@@ -78,6 +85,44 @@ And one renderer per template in `packages/templates/<template>/sections/Hero.ts
 ### Rich text
 
 Stored as Tiptap JSON, rendered server-side through an allow-list of node types. Never store or render raw HTML from tenants.
+
+Allowed nodes: `paragraph`, `heading` (levels 2–4; the template owns `h1`), `bulletList`, `orderedList`, `listItem`, `blockquote`, `text`, `hardBreak`. Marks: `bold`, `italic`, `underline`, `link` (same URL rules as `LinkSchema`). Unknown node types are rejected; unknown attributes are stripped. At most 50,000 characters of JSON.
+
+---
+
+## Theme and settings
+
+`Site.theme` (`SiteTheme`, SITE-4): `primaryColor`, `secondaryColor` (`#RRGGBB`), `headingFont`, `bodyFont`, `logo` (`ImageRef`), `faviconMediaId`. Fonts come from a curated list (**Proposed**): Inter, DM Sans, Poppins, Montserrat, Open Sans, Lato, Playfair Display, Lora, Merriweather.
+
+`Site.settings` (`SiteSettings`): contact details (email, phone, WhatsApp, address) and social links (`https:` only). The contact section, footer and JSON-LD read them.
+
+## Pages, sections and menus
+
+- Pages are one path segment (`/about`); the home page has slug `""` and can't be renamed or deleted. Slugs default to one made from the title (`Our Story` → `our-story`, then `our-story-2`).
+- **Reserved page slugs (Proposed)** — paths the storefront owns, so pages can't take them: `api`, `preview`, `account`, `cart`, `checkout`, `shop`, `products`, `product`, `categories`, `category`, `blog`, `posts`, `portfolio`, `search`, `orders`, `order`, `login`, `logout`, `signup`, `register`, `sitemap.xml`, `robots.txt`, `favicon.ico`, `media`, `static`, `_next`, `coming-soon`. Keep this list in step with the storefront routes in `apps/web` (`RESERVED_PAGE_SLUGS` in `packages/shared/src/site.ts`).
+- Max 40 sections per page. Deleting a page also deletes its sections and menu links to it.
+- Menus: `header` and `footer`, one level of nesting, at most 40 links, saved as a whole.
+
+## Onboarding (TEN-2)
+
+`POST /onboarding` (owner, once): sets the template, primary colour and logo, and — if the site has no pages — creates the template's starter pages (`packages/shared/src/starter-content.ts`). Every template starts with Home, About and Contact; they differ in the home page's sections (classic: services and testimonials; storefront: products and FAQ; creative: portfolio and services). Pages beyond the plan's `pages` limit and sections the plan lacks are left out.
+
+## Site builder API (implemented)
+
+Dashboard host (`apps/api/src/modules/site`). Any team member can read; changes need `site.edit` (owners always pass). Everything edits the **draft**; publishing is a separate step.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /site`, `PATCH /site` | Template, theme, settings. `theme`/`settings` replace the stored value. Switching template keeps all content. |
+| `POST /onboarding` | Owner only, once (409 after). |
+| `GET /section-types` | Library for the editor: label, defaults, JSON Schema, and `available` for this plan. |
+| `GET /pages?cursor&limit`, `POST /pages` | Menu order. Creating counts towards `pages` (403 `PLAN_LIMIT_REACHED`). |
+| `PUT /pages/order` | `{ ids }`: every page once. |
+| `GET /pages/:pageId`, `PATCH /pages/:pageId`, `DELETE /pages/:pageId` | Detail includes sections in order. |
+| `POST /pages/:pageId/sections` | `{ type, data?, position?, visible? }`; `data` defaults to the type's starter content. |
+| `PUT /pages/:pageId/sections/order` | `{ ids }`: every section of the page once. |
+| `PATCH /sections/:sectionId`, `DELETE /sections/:sectionId` | `data` replaces the content; `visible` shows/hides. |
+| `GET /menus`, `PUT /menus/:key` | `header` / `footer`. |
 
 ---
 

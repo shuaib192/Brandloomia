@@ -1,3 +1,4 @@
+import { StorageEnv } from '@brandloomia/shared';
 import { z } from 'zod';
 
 const Env = z
@@ -22,7 +23,7 @@ const Env = z
     RELEASE: z.string().optional(),
   });
 
-export type Env = z.infer<typeof Env>;
+export type Env = z.infer<typeof Env> & StorageEnv;
 
 export function appUrlOf(env: Env): string {
   const scheme = env.NODE_ENV === 'production' ? 'https' : 'http';
@@ -31,8 +32,10 @@ export function appUrlOf(env: Env): string {
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const result = Env.safeParse(source);
-  if (!result.success) {
-    throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
+  const storage = StorageEnv.safeParse(source);
+  if (!result.success || !storage.success) {
+    const errors = [result.error, storage.error].filter((e) => e !== undefined).map((e) => z.prettifyError(e));
+    throw new Error(`Invalid environment:\n${errors.join('\n')}`);
   }
-  return result.data;
+  return { ...result.data, ...storage.data };
 }

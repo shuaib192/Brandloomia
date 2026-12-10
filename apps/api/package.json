@@ -13,6 +13,8 @@
     "admin:create": "tsx --conditions=development --env-file-if-exists=../../.env src/modules/admin/create-admin.cli.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1187.0",
+    "@aws-sdk/s3-request-presigner": "3.1187.0",
     "@brandloomia/db": "workspace:*",
     "@brandloomia/shared": "workspace:*",
     "@fastify/cookie": "11.1.5",

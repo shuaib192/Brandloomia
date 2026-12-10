@@ -8,7 +8,7 @@ const db = getPrismaAdmin();
 
 const DEMO_TENANTS = [
   { slug: 'demo-shop', name: 'Demo Shop', templateKey: 'storefront', owner: 'owner@demo-shop.test' },
-  { slug: 'demo-agency', name: 'Demo Agency', templateKey: 'classic-business', owner: 'owner@demo-agency.test' },
+  { slug: 'demo-agency', name: 'Demo Agency', templateKey: 'classic', owner: 'owner@demo-agency.test' },
 ];
 
 // PLACEHOLDER plans from the OPEN-DECISIONS.md D-3 draft table. Prices, the features the draft

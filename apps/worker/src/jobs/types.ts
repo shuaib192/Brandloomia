@@ -1,6 +1,7 @@
 import type { JobName, JobPayload } from '@brandloomia/shared';
 import type { Logger } from 'pino';
 import type { EmailTransport } from '../email.js';
+import type { WorkerStorage } from '../storage.js';
 
 /** Adds a job to the queue. `jobId` dedupes: a second add with the same id is a no-op. */
 export type Enqueue = <N extends JobName>(name: N, payload: JobPayload<N>, options?: { jobId?: string }) => Promise<void>;
@@ -11,6 +12,8 @@ export interface WorkerDeps {
   enqueue: Enqueue;
   /** Dashboard origin for links in emails. */
   appUrl: string;
+  /** Object storage, or null when STORAGE_PROVIDER=none (media jobs then fail and retry). */
+  storage: WorkerStorage | null;
 }
 
 export interface JobContext extends WorkerDeps {

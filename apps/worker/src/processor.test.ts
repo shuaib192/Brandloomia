@@ -15,6 +15,7 @@ describe('job processor', () => {
     email: { send },
     enqueue: vi.fn(),
     appUrl: 'http://app.brandloomia.test',
+    storage: null,
   });
 
   it('validates the payload and runs the email.send handler', async () => {

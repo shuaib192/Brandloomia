@@ -10,6 +10,7 @@ import { createEmailTransport } from './email.js';
 import { handlers, SCHEDULE_TIMEZONE, schedules } from './jobs/index.js';
 import type { Enqueue } from './jobs/types.js';
 import { createProcessor } from './processor.js';
+import { createS3Storage } from './storage.js';
 
 // Background job runner — BullMQ on Redis (ADR-0006).
 const env = loadEnv();
@@ -28,14 +29,20 @@ const enqueue: Enqueue = async (name, payload, options = {}) => {
   await scheduler.add(name, JobPayloads[name].parse(payload), options.jobId ? { jobId: options.jobId } : {});
 };
 
-const processor = createProcessor({ log, email: createEmailTransport(env, log), enqueue, appUrl: appUrlOf(env) });
+const processor = createProcessor({
+  log,
+  email: createEmailTransport(env, log),
+  enqueue,
+  appUrl: appUrlOf(env),
+  storage: createS3Storage(env),
+});
 const worker = new Worker(QUEUE_NAME, processor, {
   connection,
   concurrency: env.WORKER_CONCURRENCY,
 });
 
 worker.on('ready', () => {
-  log.info({ queue: QUEUE_NAME, handlers: Object.keys(handlers), email: env.EMAIL_PROVIDER }, 'worker ready');
+  log.info({ queue: QUEUE_NAME, handlers: Object.keys(handlers), email: env.EMAIL_PROVIDER, storage: env.STORAGE_PROVIDER }, 'worker ready');
 });
 worker.on('failed', (job, err) => {
   const final = job ? job.attemptsMade >= (job.opts.attempts ?? 1) : true;

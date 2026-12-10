@@ -15,6 +15,8 @@ export const API_TAGS = {
   customers: 'customers',
   admin: 'admin',
   billing: 'billing',
+  site: 'site',
+  media: 'media',
   internal: 'internal',
 } as const;
 
@@ -26,6 +28,8 @@ const PUBLIC_TAGS = [
   { name: API_TAGS.customers, description: 'End-customer accounts on tenant sites' },
   { name: API_TAGS.admin, description: 'Platform admin: login, admins, impersonation (admin host only)' },
   { name: API_TAGS.billing, description: 'Plans, memberships, invoices and checkout' },
+  { name: API_TAGS.site, description: 'Site builder: site, theme, pages, sections, menus, onboarding' },
+  { name: API_TAGS.media, description: 'Media library and direct-to-storage uploads' },
 ];
 
 const INTERNAL_PREFIX = '/internal';

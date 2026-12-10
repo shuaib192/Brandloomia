@@ -17,6 +17,7 @@ import {
   type FeatureKey,
   type LimitKey,
 } from '@brandloomia/shared';
+import { AppError } from './errors.js';
 
 const CACHE_TTL_MS = 60_000;
 
@@ -117,4 +118,14 @@ export async function upgradeForLimit(limit: LimitKey, needed: number): Promise<
       return max === null || max >= needed;
     })?.key ?? null
   );
+}
+
+/** 403 PLAN_FEATURE_UNAVAILABLE unless the entitlement has `feature` (services and guards). */
+export async function assertFeature(entitlement: Entitlement, feature: FeatureKey): Promise<void> {
+  if (entitlement.features[feature]) return;
+  const upgradeTo = await upgradeForFeature(feature);
+  throw new AppError('PLAN_FEATURE_UNAVAILABLE', 'Your plan does not include this feature.', {
+    feature,
+    ...(upgradeTo ? { upgradeTo } : {}),
+  });
 }
