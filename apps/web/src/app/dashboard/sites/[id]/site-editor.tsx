@@ -153,8 +153,8 @@ function interpret(
       gold: "#e9b45a",
       amber: "#e9b45a",
       lime: "#a9c07a",
-      blue: "#7c9cff",
-      indigo: "#7c9cff",
+      cocoa: "#8a5a3c",
+      brown: "#8a5a3c",
       rose: "#e07a8a",
       pink: "#e07a8a",
       red: "#d9534f",
@@ -425,7 +425,7 @@ function SitePreview({ s, productNames }: { s: SiteSettings; productNames: strin
         </div>
         {s.sections.contact ? (
           <p className="mt-1 text-[9px]" style={{ color: p.muted }}>
-            hello@bakery.com · +234 800 000 0000
+            {s.contactEmail} · {s.contactPhone}
           </p>
         ) : null}
         <p className="mt-1 text-[9px]" style={{ color: p.muted }}>{s.footerTagline}</p>
@@ -539,7 +539,7 @@ export function SiteEditor({ site }: { site: Site }) {
           size="sm"
           onClick={() => {
             setPublished(true);
-            toast("Site published 🎉", "success");
+            toast("Site published", "success");
           }}
         >
           <Rocket className="h-4 w-4" />
@@ -752,6 +752,24 @@ export function SiteEditor({ site }: { site: Site }) {
                 </Field>
                 <Field label="Copyright line">
                   <input className={input} value={settings.footerCopyright} onChange={(e) => update({ footerCopyright: e.target.value })} />
+                </Field>
+                <Field label="Contact email">
+                  <input
+                    type="email"
+                    className={input}
+                    placeholder="hello@yourbusiness.com"
+                    value={settings.contactEmail}
+                    onChange={(e) => update({ contactEmail: e.target.value })}
+                  />
+                </Field>
+                <Field label="Contact phone">
+                  <input
+                    type="tel"
+                    className={input}
+                    placeholder="+234…"
+                    value={settings.contactPhone}
+                    onChange={(e) => update({ contactPhone: e.target.value })}
+                  />
                 </Field>
                 <div className="grid grid-cols-1 gap-3">
                   <Field label="Instagram">

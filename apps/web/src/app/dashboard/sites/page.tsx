@@ -127,7 +127,7 @@ export default function SitesPage() {
                       return;
                     }
                     toast(`Opening ${s.domain}…`, "info");
-                    window.open(`https://${s.domain}`, "_blank", "noopener,noreferrer");
+                    window.open(`/s/${s.domain.split(".")[0]}`, "_blank", "noopener,noreferrer");
                   }}
                 >
                   View <ExternalLink className="h-3 w-3" />
@@ -191,6 +191,7 @@ export default function SitesPage() {
                 <button
                   key={t.name}
                   onClick={() => setTemplate(i)}
+                  aria-pressed={template === i}
                   className={
                     template === i
                       ? "overflow-hidden rounded-lg border-2 border-brand text-left"

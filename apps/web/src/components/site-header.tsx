@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, X, ArrowUpRight } from "lucide-react";
 import { Button, Logo } from "@/components/ui";
@@ -10,10 +11,12 @@ const links = [
   { label: "Features", href: "/#features" },
   { label: "Templates", href: "/#templates" },
   { label: "Pricing", href: "/#pricing" },
+  { label: "About", href: "/about" },
   { label: "FAQ", href: "/#faq" },
 ];
 
 export function SiteHeader() {
+  const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -44,12 +47,18 @@ export function SiteHeader() {
             <Logo />
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
             {links.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
-                className="rounded-full px-3.5 py-2 text-sm font-medium text-muted transition-colors hover:text-fg"
+                aria-current={pathname === l.href ? "page" : undefined}
+                className={cn(
+                  "rounded-full px-3.5 py-2 text-sm font-medium transition-colors",
+                  pathname === l.href
+                    ? "bg-white/[0.06] text-fg"
+                    : "text-muted hover:text-fg",
+                )}
               >
                 {l.label}
               </Link>
@@ -90,7 +99,13 @@ export function SiteHeader() {
               key={l.href}
               href={l.href}
               onClick={() => setOpen(false)}
-              className="rounded-xl px-3 py-2.5 text-sm font-medium text-muted hover:bg-white/5 hover:text-fg"
+              aria-current={pathname === l.href ? "page" : undefined}
+              className={cn(
+                "rounded-xl px-3 py-2.5 text-sm font-medium",
+                pathname === l.href
+                  ? "bg-white/[0.06] text-fg"
+                  : "text-muted hover:bg-white/5 hover:text-fg",
+              )}
             >
               {l.label}
             </Link>

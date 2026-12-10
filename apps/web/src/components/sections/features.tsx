@@ -54,7 +54,7 @@ function IconTile({
 
 export function Features() {
   return (
-    <section id="features" className="relative py-24 sm:py-28">
+    <section id="features" className="relative scroll-mt-24 py-24 sm:py-28">
       <Container>
         <Reveal>
           <SectionHeading

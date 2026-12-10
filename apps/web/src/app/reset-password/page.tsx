@@ -60,6 +60,8 @@ export default function ResetPasswordPage() {
             placeholder="At least 8 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
             className={fieldClass}
           />
         </div>
@@ -74,6 +76,8 @@ export default function ResetPasswordPage() {
             placeholder="Repeat your password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
+            required
+            minLength={8}
             className={fieldClass}
           />
         </div>

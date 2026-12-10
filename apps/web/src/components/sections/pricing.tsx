@@ -60,7 +60,7 @@ export function Pricing() {
   const [period, setPeriod] = useState<Period>("monthly");
 
   return (
-    <section id="pricing" className="relative py-24 sm:py-28">
+    <section id="pricing" className="relative scroll-mt-24 py-24 sm:py-28">
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute left-1/2 top-0 h-[400px] w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(233,153,63,0.14),transparent)] blur-3xl" />
       </div>

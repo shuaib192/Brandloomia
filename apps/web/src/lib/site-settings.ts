@@ -31,6 +31,8 @@ export interface SiteSettings {
   sections: Record<SectionKey, boolean>;
   footerTagline: string;
   footerCopyright: string;
+  contactEmail: string;
+  contactPhone: string;
   socials: { instagram: string; twitter: string; whatsapp: string };
 }
 
@@ -40,7 +42,7 @@ export const ACCENTS = [
   { name: "Sage", value: "#8faa68" },
   { name: "Lime", value: "#a9c07a" },
   { name: "Amber", value: "#e9b45a" },
-  { name: "Indigo", value: "#7c9cff" },
+  { name: "Cocoa", value: "#8a5a3c" },
   { name: "Rose", value: "#e07a8a" },
 ];
 
@@ -141,11 +143,15 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
 
 export const slugOf = (domain: string) => domain.split(".")[0];
 
-export function defaultSettings(site: { name: string; color: string }): SiteSettings {
+export function defaultSettings(site: { name: string; color: string; domain: string }): SiteSettings {
+  const slug = slugOf(site.domain);
+  const isBakery = /bakery|cake|bread|pastry/i.test(`${site.name} ${site.domain}`);
   return {
     brandName: site.name,
-    tagline: "Baked fresh, every morning.",
-    announcement: "Free Lagos delivery on orders over ₦25,000",
+    tagline: isBakery ? "Baked fresh, every morning." : "Thoughtfully made, every day.",
+    announcement: isBakery
+      ? "Free Lagos delivery on orders over ₦25,000"
+      : "Free delivery on orders over ₦25,000",
     ctaLabel: "Order now",
     nav: [
       { label: "Shop", href: "#products" },
@@ -168,6 +174,8 @@ export function defaultSettings(site: { name: string; color: string }): SiteSett
     },
     footerTagline: `${site.name} — handmade with care.`,
     footerCopyright: `© 2026 ${site.name}`,
+    contactEmail: `hello@${slug}.com`,
+    contactPhone: "+234 800 000 0000",
     socials: { instagram: "", twitter: "", whatsapp: "" },
   };
 }

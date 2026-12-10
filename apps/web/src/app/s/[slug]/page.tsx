@@ -15,7 +15,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const site = sites.find((s) => slugOf(s.domain) === slug);
-  return site ? { title: site.name, description: `${site.name} — powered by Brandloomia.` } : {};
+  return site
+    ? {
+        title: site.name,
+        description: `${site.name} — powered by Brandloomia.`,
+        alternates: { canonical: `/s/${slug}` },
+      }
+    : {};
 }
 
 export default async function StorefrontPage({ params }: { params: Promise<{ slug: string }> }) {

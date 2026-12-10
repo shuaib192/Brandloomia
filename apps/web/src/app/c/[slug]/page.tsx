@@ -46,7 +46,12 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const card = cards[slug];
-  return card ? { title: `${card.name} · Brandloomia card` } : {};
+  return card
+    ? {
+        title: `${card.name} · Brandloomia card`,
+        alternates: { canonical: `/c/${slug}` },
+      }
+    : {};
 }
 
 export default async function DigitalCardPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -56,12 +61,13 @@ export default async function DigitalCardPage({ params }: { params: Promise<{ sl
 
   const initials = card.name.split(" ").map((p) => p[0]).join("").slice(0, 2);
   const wa = card.phone.replace(/\D/g, "");
+  const websiteUrl = card.website.startsWith("http") ? card.website : `https://${card.website}`;
 
   const actions = [
     { label: "Call", href: `tel:${card.phone}`, icon: Phone },
     { label: "WhatsApp", href: `https://wa.me/${wa}`, icon: MessageCircle },
     { label: "Email", href: `mailto:${card.email}`, icon: Mail },
-    { label: "Website", href: `https://${card.website}`, icon: Globe },
+    { label: "Website", href: websiteUrl, icon: Globe },
   ];
 
   return (
@@ -71,7 +77,7 @@ export default async function DigitalCardPage({ params }: { params: Promise<{ sl
         <div className="absolute bottom-0 right-1/3 h-64 w-64 rounded-full bg-brand-2/15 blur-3xl" />
       </div>
 
-      <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-surface/70 shadow-2xl backdrop-blur-xl">
+      <main id="main-content" className="w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-surface/70 shadow-2xl backdrop-blur-xl">
         <div className="h-28" style={{ background: card.color }} />
         <div className="px-6 pb-6">
           <div className="-mt-10 grid h-20 w-20 place-items-center rounded-full border-4 border-surface text-xl font-semibold text-white" style={{ background: card.color }}>
@@ -87,8 +93,8 @@ export default async function DigitalCardPage({ params }: { params: Promise<{ sl
               <a
                 key={a.label}
                 href={a.href}
-                target="_blank"
-                rel="noreferrer"
+                target={a.href.startsWith("http") ? "_blank" : undefined}
+                rel={a.href.startsWith("http") ? "noreferrer" : undefined}
                 className="flex flex-col items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] py-2.5 text-[10px] text-muted transition-colors hover:border-white/20 hover:text-fg"
               >
                 <a.icon className="h-4 w-4" />
@@ -117,7 +123,7 @@ export default async function DigitalCardPage({ params }: { params: Promise<{ sl
             />
           </div>
         </div>
-      </div>
+      </main>
 
       <Link
         href="/"

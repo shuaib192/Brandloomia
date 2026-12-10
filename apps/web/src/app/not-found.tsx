@@ -2,7 +2,7 @@ import { BrandMark, Button } from "@/components/ui";
 
 export default function NotFound() {
   return (
-    <div className="relative grid min-h-svh place-items-center overflow-hidden bg-bg px-6 text-center">
+    <div id="main-content" className="relative grid min-h-svh place-items-center overflow-hidden bg-bg px-6 text-center">
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute left-1/2 top-1/3 h-[420px] w-[680px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(217,90,48,0.16),transparent)] blur-3xl" />
         <div className="absolute inset-0 bg-grid mask-radial opacity-30" />

@@ -41,11 +41,11 @@ const columns = [
   {
     title: "Product",
     links: [
-      { label: "Website builder", href: "#features" },
-      { label: "Online shop", href: "#features" },
-      { label: "Bookings", href: "#features" },
-      { label: "Courses", href: "#features" },
-      { label: "Templates", href: "#templates" },
+      { label: "Website builder", href: "/#features" },
+      { label: "Online shop", href: "/#features" },
+      { label: "Bookings", href: "/#features" },
+      { label: "Courses", href: "/#features" },
+      { label: "Templates", href: "/#templates" },
     ],
   },
   {

@@ -19,7 +19,7 @@ type Campaign = {
 };
 
 const seed: Campaign[] = [
-  { id: "m1", name: "Weekend restock", subject: "Fresh loaves are back 🥖", audience: "All customers", recipients: 3910, openRate: 42, status: "sent" },
+  { id: "m1", name: "Weekend restock", subject: "Fresh loaves are back", audience: "All customers", recipients: 3910, openRate: 42, status: "sent" },
   { id: "m2", name: "Black Friday", subject: "30% off everything, this weekend only", audience: "All customers", recipients: 0, openRate: 0, status: "draft" },
   { id: "m3", name: "New pastry launch", subject: "Meet the pistachio croissant", audience: "Repeat buyers", recipients: 1240, openRate: 0, status: "scheduled" },
 ];
@@ -187,7 +187,7 @@ export default function MarketingPage() {
             <label className="text-sm font-medium text-fg/90">Subject</label>
             <input
               className={input}
-              placeholder="Fresh loaves are back 🥖"
+              placeholder="Fresh loaves are back"
               value={draft.subject}
               onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
             />

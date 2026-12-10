@@ -36,7 +36,7 @@ export default function OnboardingPage() {
       setStep(step + 1);
       return;
     }
-    toast("You're all set — welcome to Brandloomia 🎉", "success");
+    toast("You're all set — welcome to Brandloomia", "success");
     router.push("/dashboard");
   }
 
@@ -57,7 +57,7 @@ export default function OnboardingPage() {
         </Link>
       </header>
 
-      <div className="mx-auto w-full max-w-xl px-5 pb-16 pt-6 sm:px-8">
+      <main id="main-content" className="mx-auto w-full max-w-xl px-5 pb-16 pt-6 sm:px-8">
         <div className="flex items-center gap-2">
           {[0, 1, 2].map((i) => (
             <span
@@ -81,8 +81,9 @@ export default function OnboardingPage() {
             </p>
             <div className="mt-8 space-y-5">
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-fg/90">Business name</label>
+                <label htmlFor="business" className="text-sm font-medium text-fg/90">Business name</label>
                 <input
+                  id="business"
                   autoFocus
                   value={business}
                   onChange={(e) => setBusiness(e.target.value)}
@@ -92,8 +93,9 @@ export default function OnboardingPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-fg/90">What do you sell?</label>
+                <label htmlFor="category" className="text-sm font-medium text-fg/90">What do you sell?</label>
                 <select
+                  id="category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className={fieldClass}
@@ -118,6 +120,7 @@ export default function OnboardingPage() {
                 <button
                   key={t.name}
                   onClick={() => setTemplate(i)}
+                  aria-pressed={template === i}
                   className={cn(
                     "overflow-hidden rounded-2xl border-2 text-left transition-all",
                     template === i ? "border-brand" : "border-white/10 hover:border-white/25",
@@ -145,9 +148,10 @@ export default function OnboardingPage() {
             </p>
             <div className="mt-8 space-y-5">
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-fg/90">Site address</label>
+                <label htmlFor="domain" className="text-sm font-medium text-fg/90">Site address</label>
                 <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.03]">
                   <input
+                    id="domain"
                     value={domain || slug}
                     onChange={(e) => setDomain(e.target.value.replace(/\s+/g, "-").toLowerCase())}
                     className="h-11 flex-1 bg-transparent px-3.5 text-sm text-fg focus:outline-none"
@@ -181,7 +185,7 @@ export default function OnboardingPage() {
             <ArrowRight className="h-4 w-4" />
           </Button>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { DashboardShell } from "@/components/dashboard/shell";
 export const metadata: Metadata = {
   title: "Dashboard · Brandloomia",
   description: "Manage your sites, orders, products and customers.",
+  robots: { index: false, follow: false },
 };
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {

@@ -25,7 +25,7 @@ export default function VerifyEmailPage() {
     setLoading(true);
     window.setTimeout(() => {
       setLoading(false);
-      toast("Email verified 🎉", "success");
+      toast("Email verified", "success");
       router.push("/onboarding");
     }, 900);
   }
@@ -55,6 +55,7 @@ export default function VerifyEmailPage() {
             placeholder="000000"
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            required
             className={fieldClass}
           />
         </div>

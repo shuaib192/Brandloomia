@@ -35,7 +35,7 @@ const templates = [
 
 export function Templates() {
   return (
-    <section id="templates" className="relative py-24 sm:py-28">
+    <section id="templates" className="relative scroll-mt-24 py-24 sm:py-28">
       <Container>
         <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-end">
           <Reveal>

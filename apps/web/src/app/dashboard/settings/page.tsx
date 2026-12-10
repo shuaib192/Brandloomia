@@ -35,7 +35,7 @@ const STORE_DEFAULTS = {
   timezone: "lagos",
 };
 
-const accents = ["#d95a30", "#e9993f", "#8faa68", "#a9c07a", "#e9b45a", "#7c9cff"];
+const accents = ["#d95a30", "#e9993f", "#8faa68", "#a9c07a", "#e9b45a", "#8a5a3c"];
 
 function Toggle({
   checked,
@@ -329,6 +329,7 @@ export default function SettingsPage() {
                       key={c}
                       onClick={() => setAccent(c)}
                       aria-label={`Use ${c}`}
+                      aria-pressed={accent === c}
                       className={cn(
                         "grid h-9 w-9 place-items-center rounded-full ring-offset-2 ring-offset-bg transition-all",
                         accent === c ? "ring-2 ring-white/70" : "ring-1 ring-white/10",

@@ -69,6 +69,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               name="name"
               autoComplete="name"
               placeholder="Ada Obi"
+              required
               className={fieldClass}
             />
           </div>

@@ -14,29 +14,19 @@ const anchor = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-export function generateStaticParams() {
-  return Object.keys(INFO_PAGES).map((page) => ({ page }));
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ page: string }>;
-}): Promise<Metadata> {
-  const { page } = await params;
+export function infoMetadata(page: string): Metadata {
   const info = INFO_PAGES[page];
-  return info ? { title: info.title, description: info.intro } : {};
+  return info ? { title: info.title, description: info.intro, alternates: { canonical: `/${page}` } } : {};
 }
 
-export default async function InfoPage({ params }: { params: Promise<{ page: string }> }) {
-  const { page } = await params;
+export function InfoPage({ page }: { page: string }) {
   const info = INFO_PAGES[page];
   if (!info) notFound();
 
   return (
     <div>
       <SiteHeader />
-      <main>
+      <main id="main-content">
         <section className="relative overflow-hidden border-b border-white/[0.06]">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_60%_at_50%_0%,rgba(217,90,48,0.14),transparent_70%)]" />
           <Container className="relative max-w-5xl pb-14 pt-32 sm:pt-36">
@@ -77,7 +67,7 @@ export default async function InfoPage({ params }: { params: Promise<{ page: str
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-faint">
                   On this page
                 </p>
-                <nav className="mt-3 space-y-0.5">
+                <nav aria-label="On this page" className="mt-3 space-y-0.5">
                   {info.contactChannels ? (
                     <a
                       href="#channels"

@@ -89,14 +89,14 @@ export function AuthShell({
           </Link>
         </div>
 
-        <div className="flex flex-1 items-center justify-center px-5 pb-16 pt-4 sm:px-8">
+        <main id="main-content" className="flex flex-1 items-center justify-center px-5 pb-16 pt-4 sm:px-8">
           <div className="w-full max-w-sm">
             <h2 className="text-2xl font-semibold tracking-tight text-fg">{title}</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">{subtitle}</p>
             <div className="mt-8">{children}</div>
             <p className="mt-6 text-center text-sm text-muted">{footer}</p>
           </div>
-        </div>
+        </main>
       </div>
     </div>
   );

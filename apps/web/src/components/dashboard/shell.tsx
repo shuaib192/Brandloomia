@@ -87,16 +87,10 @@ function SidebarBody({ pathname }: { pathname: string }) {
 
           {wsOpen ? (
             <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-bg-soft p-1 shadow-xl">
-              {[
-                { name: "Ada's Bakery", plan: "Business plan" },
-                { name: "Palm & Co.", plan: "Starter plan" },
-              ].map((w) => (
+              {[{ name: "Ada's Bakery", plan: "Business plan" }].map((w) => (
                 <button
                   key={w.name}
-                  onClick={() => {
-                    setWsOpen(false);
-                    toast(`Switched to ${w.name}`, "success");
-                  }}
+                  onClick={() => setWsOpen(false)}
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/5"
                 >
                   <span className="grid h-6 w-6 place-items-center rounded-md bg-[linear-gradient(135deg,#d95a30,#e9993f)] text-[10px] font-bold text-white">
@@ -122,7 +116,7 @@ function SidebarBody({ pathname }: { pathname: string }) {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-2">
+      <nav aria-label="Dashboard" className="flex-1 space-y-4 overflow-y-auto px-3 pb-2">
         {groups.map((group) => (
           <div key={group}>
             <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint/70">
@@ -137,6 +131,7 @@ function SidebarBody({ pathname }: { pathname: string }) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      aria-current={active ? "page" : undefined}
                       className={cn(
                         "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
                         active
@@ -156,7 +151,7 @@ function SidebarBody({ pathname }: { pathname: string }) {
 
       <div className="space-y-2 px-3 py-4">
         <Link
-          href="/"
+          href="/s/ada-bakery"
           className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-muted transition-colors hover:bg-white/[0.04] hover:text-fg"
         >
           <ArrowUpRight className="h-4 w-4 text-faint" />
@@ -190,6 +185,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [notifOpen, setNotifOpen] = useState(false);
+  const [unread, setUnread] = useState(true);
 
   const results = q.trim()
     ? nav.filter((n) => n.label.toLowerCase().includes(q.trim().toLowerCase()))
@@ -246,6 +242,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                   setQ("");
                 }
               }}
+              aria-label="Search dashboard"
               placeholder="Jump to…"
               className="h-9 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] pl-9 pr-3 text-sm text-fg placeholder:text-faint focus:border-white/20 focus:outline-none focus:ring-2 focus:ring-brand/30"
             />
@@ -277,7 +274,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 className="relative grid h-9 w-9 place-items-center rounded-lg border border-white/[0.08] text-muted hover:text-fg"
               >
                 <Bell className="h-4 w-4" />
-                <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand-2" />
+                {unread ? (
+                  <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand-2" />
+                ) : null}
               </button>
               {notifOpen ? (
                 <div className="absolute right-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-xl border border-white/10 bg-bg-soft shadow-xl">
@@ -286,6 +285,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                     <button
                       onClick={() => {
                         setNotifOpen(false);
+                        setUnread(false);
                         toast("All caught up", "info");
                       }}
                       className="text-[11px] text-brand-2 hover:underline"
@@ -317,7 +317,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               ) : null}
             </div>
             <Link
-              href="/"
+              href="/s/ada-bakery"
               className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 py-2 text-[13px] font-medium text-muted transition-colors hover:border-white/20 hover:text-fg sm:inline-flex"
             >
               View site
@@ -333,7 +333,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main id="main-content" className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </main>
       </div>
