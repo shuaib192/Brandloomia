@@ -79,7 +79,7 @@ Rules:
 | DNS | Cloudflare (needed for wildcard TLS via DNS challenge) | Proposed | [DOMAINS-AND-TLS.md](./DOMAINS-AND-TLS.md) |
 | Object storage | Cloudflare R2 for the demo, switchable to Amazon S3 (`@aws-sdk/client-s3`, one S3-API client) | Decided | D-5 |
 | Email | Transactional provider | Open | D-4 |
-| Payments | Paystack primary | Open | D-1 |
+| Payments | Paystack primary | Decided | D-1 |
 | Uptime | UptimeRobot / Better Stack (free tier) | Proposed | — |
 | CI/CD | GitHub Actions → build images → deploy over SSH | Proposed | [DEPLOYMENT.md](../operations/DEPLOYMENT.md) |
 | Container registry | GitHub Container Registry (ghcr.io) | Proposed | — |

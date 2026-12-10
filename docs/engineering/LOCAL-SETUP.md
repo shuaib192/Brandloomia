@@ -69,7 +69,7 @@ Fill in at least:
 ```bash
 pnpm services:up      # docker compose -f docker-compose.dev.yml up -d  (Postgres + Redis + Mailpit)
 pnpm db:migrate       # apply migrations (incl. RLS policies and DB roles)
-pnpm db:seed          # placeholder plans (free/starter/business/pro, until D-3) + demo tenants
+pnpm db:seed          # placeholder plans (starter/business/pro, until D-3), Business as the 30-day trial plan, demo tenants
 
 # First admin for the admin panel (admins can't sign up):
 ADMIN_EMAIL=you@example.com ADMIN_NAME="Your Name" ADMIN_PASSWORD='a-long-password'   pnpm --filter @brandloomia/api admin:create

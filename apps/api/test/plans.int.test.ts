@@ -14,6 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { invalidateEntitlement } from '../src/lib/entitlement.js';
 import { buildTestApp } from './helpers/app.js';
+import { TEST_TRIAL_PLAN } from './helpers/constants.js';
 import { ADMIN_HOST, client, GOOD_PASSWORD, makeAdmin, uniqueEmail, uniqueSlug } from './helpers/auth.js';
 import { givePlan } from './helpers/plans.js';
 
@@ -21,12 +22,7 @@ let app: FastifyInstance;
 beforeAll(async () => {
   app = await buildTestApp();
 });
-afterAll(async () => {
-  // The `free` fallback would change every later test file's tenants.
-  await getPrismaAdmin().plan.deleteMany({ where: { key: 'free' } });
-  invalidateEntitlement();
-  await app.close();
-});
+afterAll(() => app.close());
 
 const errorOf = (res: { json: () => unknown }) => ErrorResponse.parse(res.json()).error;
 
@@ -62,8 +58,16 @@ function planBody(key: string, overrides: Record<string, unknown> = {}) {
 }
 
 describe('entitlement and usage', () => {
-  it('a tenant with no membership and no free plan has nothing', async () => {
+  it('a new business is on a trial; once it ends unpaid there is no plan at all (no free plan)', async () => {
     const o = await owner();
+    const trial = (await o.c.get('/usage')).json<UsageResponse>().entitlement;
+    expect(trial).toMatchObject({ status: 'trialing', planKey: TEST_TRIAL_PLAN });
+    const days = (Date.parse(trial.expiresAt!) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThanOrEqual(30);
+
+    await getPrismaAdmin().membership.updateMany({ where: { tenantId: o.tenantId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    invalidateEntitlement(o.tenantId);
     const res = await o.c.get('/usage');
     expect(res.statusCode).toBe(200);
     const body = res.json<UsageResponse>();
@@ -163,7 +167,8 @@ describe('manual assignment (BILL-6)', () => {
     expect(days).toBeGreaterThanOrEqual(365);
 
     const all = await getPrismaAdmin().membership.findMany({ where: { tenantId: o.tenantId }, select: { status: true } });
-    expect(all.map((x) => x.status).sort()).toEqual(['active', 'cancelled']);
+    // The trial and givePlan's membership are both ended.
+    expect(all.map((x) => x.status).sort()).toEqual(['active', 'cancelled', 'cancelled']);
     expect((await o.c.get('/usage')).json<UsageResponse>().entitlement).toMatchObject({ planKey: key, features: { ecommerce: true } });
 
     const audit = await getPrisma().auditLog.findFirst({ where: { action: 'admin.membership.assigned', targetId: m.id } });
@@ -182,17 +187,17 @@ describe('manual assignment (BILL-6)', () => {
   });
 });
 
-describe('free fallback', () => {
-  it('tenants without a current membership get the active `free` plan', async () => {
+describe('trial plan (PLANS-AND-GATING.md#trials)', () => {
+  it('admins see and set the plan new businesses trial; it must be active with trial days', async () => {
     const { c } = await loggedInAdmin();
-    const o = await owner();
-    await getPrismaAdmin().plan.deleteMany({ where: { key: 'free' } });
-    expect((await c.post('/admin/plans', planBody('free', { priceMinor: 0, isPublic: false }))).statusCode).toBe(201);
-    expect((await o.c.get('/usage')).json<UsageResponse>().entitlement).toMatchObject({
-      planKey: 'free',
-      status: 'free',
-      expiresAt: null,
-      features: { ecommerce: true },
-    });
+    expect((await c.get('/admin/trial-plan')).json()).toEqual({ planKey: TEST_TRIAL_PLAN, planName: 'Test trial', trialDays: 30 });
+    const noTrial = `nt-${Date.now().toString(36)}`;
+    await c.post('/admin/plans', planBody(noTrial));
+    expect(errorOf(await c.put('/admin/trial-plan', { planKey: noTrial })).code).toBe('VALIDATION_FAILED');
+    expect(errorOf(await c.put('/admin/trial-plan', { planKey: 'does-not-exist' })).code).toBe('VALIDATION_FAILED');
+    // Setting the same plan again (other files run in parallel, so the value never changes here).
+    expect((await c.put('/admin/trial-plan', { planKey: TEST_TRIAL_PLAN })).json<{ planKey: string }>().planKey).toBe(TEST_TRIAL_PLAN);
+    expect(await getPrisma().auditLog.count({ where: { action: 'admin.trial_plan.updated' } })).toBeGreaterThanOrEqual(1);
+    expect((await client(app).get('/admin/trial-plan')).statusCode).toBe(404);
   });
 });

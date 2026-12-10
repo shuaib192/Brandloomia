@@ -18,6 +18,7 @@ export const API_TAGS = {
   site: 'site',
   media: 'media',
   content: 'content',
+  webhooks: 'webhooks',
   internal: 'internal',
 } as const;
 
@@ -31,6 +32,7 @@ const PUBLIC_TAGS = [
   { name: API_TAGS.billing, description: 'Plans, memberships, invoices and checkout' },
   { name: API_TAGS.site, description: 'Site builder: site, theme, pages, sections, menus, onboarding' },
   { name: API_TAGS.media, description: 'Media library and direct-to-storage uploads' },
+  { name: API_TAGS.webhooks, description: 'Signed payment-provider events (Paystack)' },
   { name: API_TAGS.content, description: 'Content collections: blog, portfolio, services, testimonials, team, FAQs' },
 ];
 

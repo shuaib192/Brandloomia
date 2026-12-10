@@ -46,14 +46,25 @@ For each request we compute the tenant's **entitlement** once:
 
 ```
 membership = latest Membership where status in (trialing, active, past_due)
-plan       = membership?.plan ?? the active plan with key `free` ?? nothing
+plan       = membership?.plan ?? nothing
 entitlement = { planKey, planName, features, limits, status, expiresAt }
 ```
 
 - Implemented in `apps/api/src/lib/entitlement.ts`; loaded in the request context whenever a tenant is resolved (`request.entitlement`, `ctx.entitlement`).
-- `status` is the membership status, or `free` (fallback plan), or `none` (no membership and no `free` plan: every feature off, every limit 0).
+- `status` is the membership status, or `none` (no current membership, e.g. the trial ended unpaid: every feature off, every limit 0). There is **no free plan** (see Trials).
 - Cached in memory per tenant for 60 seconds. Admin plan edits and assignments invalidate it at once (in that API instance); the worker's lifecycle job can't, so its transitions take effect within 60 s.
 - `past_due` keeps features during a **grace period** (proposed: 3 days, `PAST_DUE_GRACE_MS` in shared), then the sweep job sets `expired`. Trials get no grace. If the sweep hasn't run yet, the entitlement already ignores a membership past these points.
+
+## Trials
+
+**Decided 2026-12-10:** trials, not a free plan.
+
+- Every new business starts a trial at signup: a `trialing` membership (`source: trial`) on the plan the platform setting `billing.trialPlanKey` names, for that plan's `trialDays`. Demo: **Business, 30 days** (seed). Admins change it with `PUT /admin/trial-plan`; it must be an active plan with `trialDays` > 0, `null` turns trials off, and running trials keep their plan and end date. Code: `apps/api/src/lib/trial.ts`, called when the tenant is created.
+- The trial gives that paid plan's features and limits, so the owner sees what they'd buy.
+- Paying for the trial plan during the trial: the paid term starts when the trial ends. Paying for another plan: the trial ends now (PAYMENTS.md#implemented-platform-billing).
+- Reminders go out 7 days and 1 day before the end (`membership.reminders`). At the end, the sweep sets `expired`.
+- Trial over and unpaid: entitlement `none`. The public site shows "temporarily unavailable"; the dashboard stays open so the owner can see their work and pay. Nothing is deleted, and paying brings the site back without a republish.
+- One trial per business. Someone could create several businesses to get several trials; limiting that per user isn't built (see D-7).
 
 ---
 
@@ -112,9 +123,10 @@ Feature missing → `403` with `code: "PLAN_FEATURE_UNAVAILABLE"` and `details: 
 | `GET /billing/plans` | Public. Active public plans in `sortOrder`, for the pricing page and upgrade dialog. |
 | `GET /usage` | Dashboard, any member. |
 | `GET /admin/plans`, `POST /admin/plans`, `PATCH /admin/plans/:planId` | ADM-2. The key can't change. Edits reach every tenant on the plan; lowering a limit never deletes anything. Audited. |
+| `GET /admin/trial-plan`, `PUT /admin/trial-plan` `{ planKey \| null }` | Which plan new businesses trial (see Trials). Audited. |
 | `POST /admin/tenants/:tenantId/memberships` `{ planKey, expiresAt?, note? }` | BILL-6 manual assignment (e.g. bank transfer). Cancels the current membership and starts an `active` one for one plan term unless `expiresAt` is given. Audited. |
 
-The seed (`packages/db/prisma/seed.ts`) creates `free`, `starter`, `business` and `pro` from the D-3 draft. **They're placeholders** until D-3 is decided.
+The seed (`packages/db/prisma/seed.ts`) creates `starter`, `business` and `pro` from the D-3 draft, sets Business as the trial plan (30 days) and starts the demo tenants on it. **Prices and limits are placeholders** until D-3 is decided. Older dev databases keep their `free` row, made inactive.
 
 ---
 
@@ -127,7 +139,7 @@ Nothing is ever deleted because of a plan change.
 | Over a numeric limit after downgrade | Existing items stay and stay visible on the site; **creating** new ones is blocked until under the limit. |
 | Feature removed (e.g. `ecommerce`) | Module hidden from the public site and its dashboard area becomes read-only with an upgrade prompt. Data kept. |
 | `customDomain` removed | Custom domain stops being served (redirects to subdomain); `Domain` row kept so re-upgrading restores it. |
-| Membership `expired` | Tenant falls back to the free/fallback plan rules. If there's no free plan, the public site shows a neutral "temporarily unavailable" page; the dashboard stays accessible so the owner can pay. |
+| Membership `expired` (including a trial that ended unpaid) | No plan (`none`). The public site shows a neutral "temporarily unavailable" page; the dashboard stays accessible so the owner can pay. |
 
 ---
 
@@ -137,7 +149,7 @@ Implemented in `apps/worker/src/jobs/membership.ts` (prismaAdmin, every change a
 
 `membership.expiry-sweep` (daily, 02:00 WAT):
 
-1. `trialing` with `expiresAt < now` → `expired`. (A payment moves it to `active` through the billing webhook first, once that exists.)
+1. `trialing` with `expiresAt < now` → `expired`. (Paying for the plan moves it to `active` through the billing webhook first; see PAYMENTS.md#implemented-platform-billing.)
 2. `active` with `expiresAt < now` and no renewal → `past_due`.
 3. `past_due` older than the grace period → `expired`.
 4. Log every transition to `AuditLog`; invalidate entitlement caches; enqueue emails.

@@ -2,6 +2,7 @@
 // the live site changes only after a successful publish; edits and drafts never show.
 import { randomUUID } from 'node:crypto';
 import { getPrisma, withTenantTransaction } from '@brandloomia/db';
+import { getPrismaAdmin } from '@brandloomia/db/admin';
 import {
   ErrorResponse,
   type LivePost,
@@ -16,6 +17,7 @@ import {
 } from '@brandloomia/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { invalidateEntitlement } from '../src/lib/entitlement.js';
 import { createMemoryStorage } from '../src/lib/storage.js';
 import { buildTestApp, member, ROOT, sessionCookie, user } from './helpers/app.js';
 import { client, GOOD_PASSWORD, uniqueEmail, uniqueSlug } from './helpers/auth.js';
@@ -182,6 +184,17 @@ describe('site publish (SITE-9)', () => {
     const publisher = await staff(['site.publish']);
     expect((await publisher.post('/site/publish', {})).statusCode).toBe(200);
     expect((await publisher.post('/site/unpublish')).statusCode).toBe(200);
+  });
+
+  it('trial over and not paid: the site is "unavailable", the dashboard still works (PLANS-AND-GATING.md#trials)', async () => {
+    const o = await owner();
+    await o.c.post('/site/publish', {});
+    expect((await visit(o.host)).body.state).toBe('live');
+    await getPrismaAdmin().membership.updateMany({ where: { tenantId: o.tenantId }, data: { status: 'expired', expiresAt: new Date(Date.now() - 1000) } });
+    invalidateEntitlement(o.tenantId);
+    expect((await visit(o.host)).body.state).toBe('unavailable');
+    expect((await o.c.get('/site')).statusCode).toBe(200);
+    expect((await o.c.get('/usage')).json<{ entitlement: { status: string } }>().entitlement.status).toBe('none');
   });
 
   it('applies the plan when read: removed features hide their sections, branding follows the plan', async () => {

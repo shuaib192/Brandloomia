@@ -66,7 +66,7 @@ Plus:
 
 1. Sign up → verify (read email from Mailpit) → onboarding → publish → visit subdomain.
 2. Add product → visit shop → add to cart → checkout with fake gateway → order appears in dashboard.
-3. Free plan hits product limit → upgrade prompt.
+3. A plan hits its product limit → upgrade prompt.
 
 ## CI order
 

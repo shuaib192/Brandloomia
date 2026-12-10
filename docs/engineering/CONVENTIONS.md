@@ -28,7 +28,7 @@ Formatting is automatic (Prettier). Most rules are enforced by ESLint and TypeSc
 - Validate every request body, query and params with Zod (`schemas.ts` in each module).
 - Status codes: `200` OK, `201` created, `204` no content, `400` validation, `401` not logged in, `403` not allowed / plan feature missing, `404` not found **or belongs to another tenant**, `409` conflict, `422` business rule, `429` rate limited.
 - Lists are paginated: `?cursor=<id>&limit=20` → `{ items, nextCursor }`.
-- Every route declares a Zod `schema` with `tags` (one of `API_TAGS`: `system`, `auth`, `tenants`, `staff`, `customers`, `admin`, `billing`, `site`, `media`, `content`, `internal`), a `summary`, and a `response` entry for each status it can return, errors included (`ErrorResponse`). This drives validation, response serialization and the OpenAPI docs at `/docs`. `/internal/*` routes are hidden from the docs automatically.
+- Every route declares a Zod `schema` with `tags` (one of `API_TAGS`: `system`, `auth`, `tenants`, `staff`, `customers`, `admin`, `billing`, `site`, `media`, `content`, `webhooks`, `internal`), a `summary`, and a `response` entry for each status it can return, errors included (`ErrorResponse`). This drives validation, response serialization and the OpenAPI docs at `/docs`. `/internal/*` routes are hidden from the docs automatically.
 - Give reusable schemas an OpenAPI name with `.meta({ id: 'PascalCaseName' })` so the spec references one component instead of inlining copies.
 
 ### Error shape (always)

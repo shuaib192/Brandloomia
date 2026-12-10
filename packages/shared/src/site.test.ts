@@ -120,3 +120,13 @@ describe('patchOf / patchShape', () => {
     expect(UpdatePostInput.parse({ title: 'T' })).toEqual({ title: 'T' });
   });
 });
+
+describe('money', () => {
+  it('formats minor units exactly', async () => {
+    const { formatMinor } = await import('./money.js');
+    expect(formatMinor(2_500_000, 'NGN')).toBe('₦25,000.00');
+    expect(formatMinor(5, 'NGN')).toBe('₦0.05');
+    expect(formatMinor(1999, 'USD', 'en-US')).toBe('$19.99');
+    expect(formatMinor(500, 'JPY', 'en-US')).toBe('¥500');
+  });
+});

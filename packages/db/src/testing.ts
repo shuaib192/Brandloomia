@@ -47,7 +47,8 @@ export function useTestDatabase(suffix: string): void {
  * Drops and recreates the test database for `suffix`, then applies all migrations.
  * Call from a Vitest `globalSetup` module (once per run).
  */
-export async function prepareTestDatabase(suffix: string): Promise<void> {
+/** `seed` runs once on the fresh test database (owner role), e.g. for platform settings every test expects. */
+export async function prepareTestDatabase(suffix: string, seed?: (db: PrismaClient) => Promise<void>): Promise<void> {
   loadRootEnv();
   const devMigrateUrl = process.env[ORIGINAL_MIGRATE_URL] ?? process.env.DATABASE_MIGRATE_URL;
   if (!devMigrateUrl) throw new Error('Integration tests need DATABASE_MIGRATE_URL');
@@ -69,6 +70,15 @@ export async function prepareTestDatabase(suffix: string): Promise<void> {
     env: { ...process.env, DATABASE_MIGRATE_URL: testMigrateUrl },
     stdio: 'pipe',
   });
+
+  if (seed) {
+    const db = createPrismaClient(testMigrateUrl);
+    try {
+      await seed(db);
+    } finally {
+      await db.$disconnect();
+    }
+  }
 }
 
 export interface TenantFixture {

@@ -5,17 +5,21 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { createSession } from '../../src/auth/sessions.js';
 import type { ObjectStorage } from '../../src/lib/storage.js';
+import type { PaymentGateway } from '../../src/payments/gateway.js';
 
 export const ROOT = 'brandloomia.test';
 export const DASHBOARD = `app.${ROOT}`;
 
 /** App with a /__test/whoami probe route that reports the resolved context. */
-export async function buildTestApp(options: { rateLimit?: boolean; storage?: ObjectStorage } = {}): Promise<FastifyInstance> {
+export async function buildTestApp(
+  options: { rateLimit?: boolean; storage?: ObjectStorage; gateway?: PaymentGateway } = {},
+): Promise<FastifyInstance> {
   const app = await buildApp({
     logLevel: 'silent',
     rootDomain: ROOT,
     rateLimit: options.rateLimit ?? false,
     storage: options.storage ?? null,
+    gateway: options.gateway ?? null,
   });
   app.get('/__test/whoami', async (request) => ({
     host: request.hostInfo,

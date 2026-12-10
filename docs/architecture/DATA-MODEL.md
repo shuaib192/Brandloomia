@@ -243,7 +243,7 @@ enum PlanTerm { monthly yearly }
 ## Seed data
 
 `packages/db/prisma/seed.ts` creates:
-- the plans `free`, `starter`, `business`, `pro` from the [OPEN-DECISIONS.md D-3](../product/OPEN-DECISIONS.md#d-3--plan-tiers-prices-and-limits) draft (placeholders until decided; prices and unlisted features are made up). Upserted by key without overwriting, so admin edits survive a re-seed,
+- the plans `starter`, `business` (also the 30-day trial plan; no free plan), `pro` from the [OPEN-DECISIONS.md D-3](../product/OPEN-DECISIONS.md#d-3--plan-tiers-prices-and-limits) draft (placeholders until decided; prices and unlisted features are made up). Upserted by key without overwriting, so admin edits survive a re-seed,
 - two demo tenants (`demo-shop`, `demo-agency`) with content — used by the isolation tests.
 
 The first admin user is created with `pnpm --filter @brandloomia/api admin:create` (env vars; see LOCAL-SETUP.md), not by the seed.
