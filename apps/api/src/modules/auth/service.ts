@@ -8,7 +8,13 @@ import { writeAuditLog } from '../../lib/audit.js';
 import { AppError } from '../../lib/errors.js';
 import { enforce, hit, LIMITS } from '../../lib/limiter.js';
 import { createTenantForOwner } from '../tenants/service.js';
-import { sendPasswordChangedEmail, sendPasswordResetEmail, sendVerificationEmail } from './emails.js';
+import {
+  sendEmailChangeConfirmation,
+  sendEmailChangedNotice,
+  sendPasswordChangedEmail,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+} from './emails.js';
 import { assertAcceptablePassword, burnPasswordCheck, hashPassword, verifyPassword } from './passwords.js';
 import { consumeToken, issueToken } from './tokens.js';
 
@@ -244,6 +250,66 @@ export async function changePassword(
     await writeAuditLog({ action: 'user.password.changed', actorType: 'user', actorId: userId, ip }, tx);
   });
   await sendPasswordChangedEmail(user.email);
+}
+
+export async function updateProfile(userId: string, name: string | null, activeTenantId: string | null, impersonated: boolean) {
+  await getPrisma().user.update({ where: { id: userId }, data: { name } });
+  return getMe(userId, activeTenantId, impersonated);
+}
+
+const EMAIL_CHANGE_SENT = "We've sent a confirmation link to the new address. Your email changes when you open it.";
+
+/**
+ * Starts an email change: needs the current password, sends a link to the NEW address.
+ * Nothing changes until that link is opened (the account keeps working meanwhile).
+ */
+export async function requestEmailChange(
+  userId: string,
+  input: { newEmail: string; currentPassword: string },
+  appUrl: string,
+): Promise<string> {
+  await enforce(LIMITS.loginPerEmail, `email-change:${userId}`);
+  const prisma = getPrisma();
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, passwordHash: true } });
+  if (!user.passwordHash || !(await verifyPassword(user.passwordHash, input.currentPassword))) {
+    throw new AppError('VALIDATION_FAILED', 'Current password is incorrect', {
+      fieldErrors: { currentPassword: ['Current password is incorrect'] },
+    });
+  }
+  if (input.newEmail === user.email) {
+    throw new AppError('VALIDATION_FAILED', 'That is already your email address', {
+      fieldErrors: { newEmail: ['That is already your email address'] },
+    });
+  }
+  await assertEmailFree(input.newEmail);
+  const { token } = await issueToken(userId, 'email_change', { newEmail: input.newEmail });
+  await sendEmailChangeConfirmation(input.newEmail, appUrl, token);
+  return EMAIL_CHANGE_SENT;
+}
+
+async function assertEmailFree(email: string): Promise<void> {
+  if (await getPrisma().user.findUnique({ where: { email }, select: { id: true } })) {
+    throw new AppError('CONFLICT', 'Another account already uses this email', {
+      fieldErrors: { newEmail: ['Another account already uses this email'] },
+    });
+  }
+}
+
+/** Opening the link proves the new inbox: switch, mark verified, tell the old address. */
+export async function confirmEmailChange(token: string, ip: string): Promise<void> {
+  const { userId, newEmail } = await consumeToken(token, 'email_change');
+  if (!newEmail) throw new AppError('VALIDATION_FAILED', 'This link is invalid or has expired. Request a new one.');
+  await assertEmailFree(newEmail);
+  const prisma = getPrisma();
+  const oldEmail = await prisma.$transaction(async (tx) => {
+    const before = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+    await tx.user.update({ where: { id: userId }, data: { email: newEmail, emailVerifiedAt: new Date() } });
+    // Old reset/verification links were addressed to the old inbox.
+    await tx.userToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
+    await writeAuditLog({ action: 'user.email.changed', actorType: 'user', actorId: userId, ip }, tx);
+    return before.email;
+  });
+  await sendEmailChangedNotice(oldEmail, newEmail);
 }
 
 /** Switch the dashboard's active tenant (must be a member of an active tenant). */

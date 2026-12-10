@@ -1,7 +1,8 @@
 // Route preHandlers — docs/architecture/AUTH.md#authorization
 //   app.patch('/sections/:id', { preHandler: [requirePermission('site.edit')] }, handler)
-import type { StaffPermission } from '@brandloomia/shared';
+import type { FeatureKey, StaffPermission } from '@brandloomia/shared';
 import type { FastifyRequest } from 'fastify';
+import { upgradeForFeature } from '../lib/entitlement.js';
 import { AppError } from '../lib/errors.js';
 
 export { STAFF_PERMISSIONS, type StaffPermission } from '@brandloomia/shared';
@@ -15,6 +16,17 @@ export async function requireDashboardHost(request: FastifyRequest): Promise<voi
 
 export async function requireUser(request: FastifyRequest): Promise<void> {
   if (!request.session) throw new AppError('UNAUTHENTICATED', 'Log in to continue');
+}
+
+/**
+ * AUTH.md: unverified users can log in and build, but can't publish or pay. Use on publish,
+ * checkout/billing and payout routes, after requireUser/requireMember.
+ */
+export async function requireVerifiedEmail(request: FastifyRequest): Promise<void> {
+  await requireUser(request);
+  if (!request.session!.user.emailVerifiedAt) {
+    throw new AppError('EMAIL_NOT_VERIFIED', 'Verify your email address first. Check your inbox for the link.');
+  }
 }
 
 /**
@@ -76,5 +88,21 @@ export function requirePermission(permission: StaffPermission) {
     if (m.role !== 'owner' && !m.permissions.includes(permission)) {
       throw new AppError('FORBIDDEN', 'You do not have permission to do this');
     }
+  };
+}
+
+/**
+ * PLANS-AND-GATING.md: 403 PLAN_FEATURE_UNAVAILABLE when the tenant's plan lacks `feature`.
+ * Put it after requireTenant/requireMember/requireTenantSite (it needs `request.entitlement`).
+ */
+export function requireFeature(feature: FeatureKey) {
+  return async (request: FastifyRequest): Promise<void> => {
+    if (!request.tenant || !request.entitlement) throw new AppError('NOT_FOUND', 'Not found');
+    if (request.entitlement.features[feature]) return;
+    const upgradeTo = await upgradeForFeature(feature);
+    throw new AppError('PLAN_FEATURE_UNAVAILABLE', 'Your plan does not include this feature.', {
+      feature,
+      ...(upgradeTo ? { upgradeTo } : {}),
+    });
   };
 }

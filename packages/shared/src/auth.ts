@@ -51,3 +51,14 @@ export const MeResponse = z
 export type MeResponse = z.infer<typeof MeResponse>;
 
 export const MessageResponse = z.object({ message: z.string() }).meta({ id: 'MessageResponse' });
+
+export const UpdateProfileInput = z
+  .object({ name: z.string().trim().min(1).max(100).nullable() })
+  .meta({ id: 'UpdateProfileInput' });
+export type UpdateProfileInput = z.infer<typeof UpdateProfileInput>;
+
+/** Email change: confirmed by a link sent to the new address; needs the current password. */
+export const EmailChangeInput = z
+  .object({ newEmail: Email, currentPassword: z.string().min(1).max(128) })
+  .meta({ id: 'EmailChangeInput' });
+export type EmailChangeInput = z.infer<typeof EmailChangeInput>;

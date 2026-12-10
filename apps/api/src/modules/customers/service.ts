@@ -19,6 +19,8 @@ import { enforce, hit, LIMITS } from '../../lib/limiter.js';
 import { assertAcceptablePassword, burnPasswordCheck, hashPassword, verifyPassword } from '../auth/passwords.js';
 import {
   sendCustomerClaimEmail,
+  sendCustomerEmailChangeConfirmation,
+  sendCustomerEmailChangedNotice,
   sendCustomerPasswordChangedEmail,
   sendCustomerResetEmail,
   sendCustomerVerificationEmail,
@@ -247,6 +249,57 @@ export async function changeCustomerPassword(
     await tx.customerSession.deleteMany({ where: { customerId, id: { not: sessionId } } });
   });
   await sendCustomerPasswordChangedEmail(c.email, branding(ctx, deps));
+}
+
+async function assertCustomerEmailFree(ctx: ServiceContext, email: string): Promise<void> {
+  const taken = await ctx.db.customer.findUnique({
+    where: { tenantId_email: { tenantId: ctx.tenant.id, email } },
+    select: { id: true },
+  });
+  if (taken) {
+    throw new AppError('CONFLICT', 'Another account here already uses this email', {
+      fieldErrors: { newEmail: ['Another account here already uses this email'] },
+    });
+  }
+}
+
+/** Needs the current password; the change happens when the link sent to the new address is opened. */
+export async function requestCustomerEmailChange(
+  ctx: ServiceContext,
+  input: { newEmail: string; currentPassword: string },
+  deps: Pick<CustomerDeps, 'siteUrl'>,
+): Promise<string> {
+  const customerId = ctx.customer!.id;
+  await enforce(LIMITS.customerLoginPerEmail, `email-change:${customerId}`);
+  const c = await ctx.db.customer.findUniqueOrThrow({ where: { id: customerId }, select: { email: true, passwordHash: true } });
+  if (!c.passwordHash || !(await verifyPassword(c.passwordHash, input.currentPassword))) {
+    throw new AppError('VALIDATION_FAILED', 'Current password is incorrect', {
+      fieldErrors: { currentPassword: ['Current password is incorrect'] },
+    });
+  }
+  if (input.newEmail === c.email) {
+    throw new AppError('VALIDATION_FAILED', 'That is already your email address', {
+      fieldErrors: { newEmail: ['That is already your email address'] },
+    });
+  }
+  await assertCustomerEmailFree(ctx, input.newEmail);
+  const token = await issueCustomerToken(ctx.db, ctx.tenant.id, customerId, 'email_change', input.newEmail);
+  await sendCustomerEmailChangeConfirmation(input.newEmail, branding(ctx, deps), token);
+  return "We've sent a confirmation link to the new address. Your email changes when you open it.";
+}
+
+export async function confirmCustomerEmailChange(ctx: ServiceContext, token: string, deps: Pick<CustomerDeps, 'siteUrl'>): Promise<void> {
+  const { customerId, newEmail } = await consumeCustomerToken(ctx.db, token, ['email_change']);
+  if (!newEmail) throw new AppError('VALIDATION_FAILED', 'This link is invalid or has expired. Request a new one.');
+  await assertCustomerEmailFree(ctx, newEmail);
+  const oldEmail = await withTenantTransaction(ctx.tenant.id, async (tx) => {
+    const before = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { email: true } });
+    await tx.customer.update({ where: { id: customerId }, data: { email: newEmail, emailVerifiedAt: new Date() } });
+    await tx.customerToken.updateMany({ where: { customerId, usedAt: null }, data: { usedAt: new Date() } });
+    return before.email;
+  });
+  ctx.log.info({ customerId }, 'customer email changed');
+  await sendCustomerEmailChangedNotice(oldEmail, branding(ctx, deps));
 }
 
 /**

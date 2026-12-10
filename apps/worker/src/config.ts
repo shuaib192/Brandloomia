@@ -6,6 +6,9 @@ const Env = z
     APP_ENV: z.enum(['development', 'staging', 'production']).optional(),
     REDIS_URL: z.url(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    // Dashboard origin for links in emails. Default: http(s)://app.<ROOT_DOMAIN> (same as the api).
+    ROOT_DOMAIN: z.string().min(1).default('localhost:3000'),
+    APP_URL: z.url().optional(),
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
     // Email (EMAIL_PROVIDER=console prints to the log; smtp sends, e.g. to Mailpit locally).
     EMAIL_PROVIDER: z.enum(['console', 'smtp']).default('console'),
@@ -20,6 +23,11 @@ const Env = z
   });
 
 export type Env = z.infer<typeof Env>;
+
+export function appUrlOf(env: Env): string {
+  const scheme = env.NODE_ENV === 'production' ? 'https' : 'http';
+  return (env.APP_URL ?? `${scheme}://app.${env.ROOT_DOMAIN}`).replace(/\/$/, '');
+}
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const result = Env.safeParse(source);

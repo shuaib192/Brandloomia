@@ -48,3 +48,7 @@ export const ImpersonationStartResponse = z
   })
   .meta({ id: 'ImpersonationStartResponse' });
 export type ImpersonationStartResponse = z.infer<typeof ImpersonationStartResponse>;
+
+/** An admin sets a new password for another admin (admins have no emailed reset). */
+export const SetAdminPasswordInput = z.object({ newPassword: Password }).meta({ id: 'SetAdminPasswordInput' });
+export type SetAdminPasswordInput = z.infer<typeof SetAdminPasswordInput>;

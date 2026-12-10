@@ -1,4 +1,5 @@
 export {
+  EmailChangeInput,
   LoginInput,
   MeResponse,
   MessageResponse,
@@ -8,4 +9,5 @@ export {
   SignupInput,
   SwitchTenantInput,
   TokenInput,
+  UpdateProfileInput,
 } from '@brandloomia/shared';

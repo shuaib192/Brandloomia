@@ -9,6 +9,7 @@ import {
   CustomerMeResponse,
   CustomerProfileUpdate,
   CustomerSignupInput,
+  EmailChangeInput,
   MessageResponse,
   PasswordChangeInput,
   PasswordResetConfirmInput,
@@ -108,6 +109,35 @@ export const customerRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       await customers.resendCustomerVerification(serviceContext(request), deps(request, reply));
       return { message: 'If your email is unverified, a new link is on its way' };
+    },
+  );
+
+  app.post(
+    '/storefront/account/email/change',
+    {
+      preHandler: [requireCustomer],
+      schema: {
+        tags,
+        summary: 'Change email address (confirmation link goes to the new address)',
+        description: 'Needs the current password. The link (24 h) opens `/account/confirm-email?token=` on this store.',
+        body: EmailChangeInput,
+        response: { 202: MessageResponse, ...errors },
+      },
+    },
+    async (request, reply) =>
+      reply.code(202).send({
+        message: await customers.requestCustomerEmailChange(serviceContext(request), request.body, deps(request, reply)),
+      }),
+  );
+
+  app.post(
+    '/storefront/account/email/change/confirm',
+    {
+      schema: { tags, summary: 'Confirm an email change with the token from the link', body: TokenInput, response: { 200: MessageResponse, ...errors } },
+    },
+    async (request, reply) => {
+      await customers.confirmCustomerEmailChange(serviceContext(request), request.body.token, deps(request, reply));
+      return { message: 'Email address updated' };
     },
   );
 

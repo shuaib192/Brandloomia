@@ -1,12 +1,14 @@
 import './instrument.js'; // must be first
-import { QUEUE_NAME } from '@brandloomia/shared';
+import { disconnectPrismaAdmin } from '@brandloomia/db/admin';
+import { DEFAULT_JOB_OPTIONS, JobPayloads, QUEUE_NAME } from '@brandloomia/shared';
 import * as Sentry from '@sentry/node';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
-import { loadEnv } from './config.js';
+import { appUrlOf, loadEnv } from './config.js';
 import { createEmailTransport } from './email.js';
 import { handlers, SCHEDULE_TIMEZONE, schedules } from './jobs/index.js';
+import type { Enqueue } from './jobs/types.js';
 import { createProcessor } from './processor.js';
 
 // Background job runner — BullMQ on Redis (ADR-0006).
@@ -20,7 +22,14 @@ const log = pino({
 // BullMQ needs maxRetriesPerRequest: null on worker connections.
 const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
-const worker = new Worker(QUEUE_NAME, createProcessor({ log, email: createEmailTransport(env, log) }), {
+// Jobs enqueue follow-up jobs (e.g. emails) on the same queue; also registers the schedules.
+const scheduler = new Queue(QUEUE_NAME, { connection, defaultJobOptions: DEFAULT_JOB_OPTIONS });
+const enqueue: Enqueue = async (name, payload, options = {}) => {
+  await scheduler.add(name, JobPayloads[name].parse(payload), options.jobId ? { jobId: options.jobId } : {});
+};
+
+const processor = createProcessor({ log, email: createEmailTransport(env, log), enqueue, appUrl: appUrlOf(env) });
+const worker = new Worker(QUEUE_NAME, processor, {
   connection,
   concurrency: env.WORKER_CONCURRENCY,
 });
@@ -38,7 +47,6 @@ worker.on('error', (err) => {
 });
 
 // Register repeatable jobs (idempotent: upsert by name).
-const scheduler = new Queue(QUEUE_NAME, { connection });
 for (const { name, pattern } of schedules) {
   await scheduler.upsertJobScheduler(name, { pattern, tz: SCHEDULE_TIMEZONE }, { name, data: {} });
   log.info({ job: name, pattern, tz: SCHEDULE_TIMEZONE }, 'schedule registered');
@@ -48,7 +56,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     log.info({ signal }, 'shutting down');
     void Promise.all([worker.close(), scheduler.close()])
-      .then(() => connection.quit())
+      .then(() => Promise.all([connection.quit(), disconnectPrismaAdmin()]))
       .then(() => process.exit(0));
   });
 }

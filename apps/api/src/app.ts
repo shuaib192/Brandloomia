@@ -6,6 +6,7 @@ import type { SessionCookieOptions } from './auth/sessions.js';
 import { closeQueue } from './lib/queue.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { billingRoutes } from './modules/billing/routes.js';
 import { customerRoutes } from './modules/customers/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { staffRoutes } from './modules/staff/routes.js';
@@ -84,6 +85,7 @@ export async function buildApp({
   await app.register(staffRoutes);
   await app.register(customerRoutes);
   await app.register(adminRoutes);
+  await app.register(billingRoutes);
 
   app.addHook('onClose', async () => {
     await Promise.all([disconnectPrisma(), closeQueue()]);

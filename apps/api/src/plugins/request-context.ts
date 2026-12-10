@@ -2,10 +2,12 @@
 // docs/architecture/MULTI-TENANCY.md (tenant from Host or session — NEVER from body,
 // query string or a client header) and docs/architecture/AUTH.md.
 import { forTenant, type MemberRole } from '@brandloomia/db';
+import type { Entitlement } from '@brandloomia/shared';
 import type { FastifyInstance } from 'fastify';
 import { ADMIN_COOKIE, loadAdminSession, type LoadedAdminSession } from '../auth/admin-sessions.js';
 import { CUSTOMER_COOKIE, loadCustomerSession, type LoadedCustomer } from '../auth/customer-sessions.js';
 import { loadSession, SESSION_COOKIE, type LoadedSession } from '../auth/sessions.js';
+import { getEntitlement } from '../lib/entitlement.js';
 import { classifyHost, type HostInfo } from '../lib/hosts.js';
 import { resolveMemberTenant, resolveTenantByHost, type ResolvedTenant } from '../lib/tenant-resolver.js';
 
@@ -24,6 +26,8 @@ declare module 'fastify' {
     adminSession: LoadedAdminSession | null;
     /** Tenant sites only (bl_cust cookie), always a customer of `tenant`. */
     customer: LoadedCustomer | null;
+    /** The tenant's plan right now (PLANS-AND-GATING.md), whenever `tenant` is set. */
+    entitlement: Entitlement | null;
   }
 }
 
@@ -38,6 +42,7 @@ export function requestContext(app: FastifyInstance, { rootDomain }: RequestCont
   app.decorateRequest('membership', null);
   app.decorateRequest('adminSession', null);
   app.decorateRequest('customer', null);
+  app.decorateRequest('entitlement', null);
 
   app.addHook('onRequest', async (request) => {
     // `request.host` honours X-Forwarded-Host from web's /api/* rewrite (trustProxy).
@@ -66,6 +71,8 @@ export function requestContext(app: FastifyInstance, { rootDomain }: RequestCont
       request.tenant = resolved?.tenant ?? null;
       request.membership = resolved?.membership ?? null;
     }
+
+    if (request.tenant) request.entitlement = await getEntitlement(request.tenant.id);
 
     // Every log line for this request carries IDs, never personal data (CONVENTIONS.md#logging).
     if (request.tenant || request.session || request.adminSession) {

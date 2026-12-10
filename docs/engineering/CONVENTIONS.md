@@ -28,7 +28,7 @@ Formatting is automatic (Prettier). Most rules are enforced by ESLint and TypeSc
 - Validate every request body, query and params with Zod (`schemas.ts` in each module).
 - Status codes: `200` OK, `201` created, `204` no content, `400` validation, `401` not logged in, `403` not allowed / plan feature missing, `404` not found **or belongs to another tenant**, `409` conflict, `422` business rule, `429` rate limited.
 - Lists are paginated: `?cursor=<id>&limit=20` → `{ items, nextCursor }`.
-- Every route declares a Zod `schema` with `tags` (one of `API_TAGS`: `auth`, `tenants`, `billing`, `system`, `internal`), a `summary`, and a `response` entry for each status it can return, errors included (`ErrorResponse`). This drives validation, response serialization and the OpenAPI docs at `/docs`. `/internal/*` routes are hidden from the docs automatically.
+- Every route declares a Zod `schema` with `tags` (one of `API_TAGS`: `system`, `auth`, `tenants`, `staff`, `customers`, `admin`, `billing`, `internal`), a `summary`, and a `response` entry for each status it can return, errors included (`ErrorResponse`). This drives validation, response serialization and the OpenAPI docs at `/docs`. `/internal/*` routes are hidden from the docs automatically.
 - Give reusable schemas an OpenAPI name with `.meta({ id: 'PascalCaseName' })` so the spec references one component instead of inlining copies.
 
 ### Error shape (always)
@@ -44,6 +44,8 @@ Formatting is automatic (Prettier). Most rules are enforced by ESLint and TypeSc
 ```
 
 Error codes are listed in `packages/shared/src/errors.ts`. The dashboard switches on `code`, never on `message`.
+
+Several codes share `403`, so clients must look at `code`: `FORBIDDEN` (role or permission), `EMAIL_NOT_VERIFIED` (verify first), `PLAN_FEATURE_UNAVAILABLE` and `PLAN_LIMIT_REACHED` (upgrade dialog; `details` carries `feature` or `limit`/`max`/`current`, plus `upgradeTo` when a public plan would allow it).
 
 ## Module layout (api)
 

@@ -5,5 +5,6 @@ export * from './customers.js';
 export * from './errors.js';
 export * from './health.js';
 export * from './jobs.js';
+export * from './plans.js';
 export * from './staff.js';
 export * from './tenants.js';

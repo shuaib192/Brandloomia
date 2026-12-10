@@ -2,7 +2,7 @@
 // TenantMember and StaffInvitation are platform tables (no RLS: an invite is opened before any
 // tenant is known), so every list/update/revoke here filters by ctx.tenant.id explicitly, and
 // another tenant's rows are a 404.
-import { getPrisma } from '@brandloomia/db';
+import { getPrisma, withTenantTransaction } from '@brandloomia/db';
 import type {
   AcceptInvitationInput,
   InvitationPreviewResponse,
@@ -17,6 +17,7 @@ import { writeAuditLog } from '../../lib/audit.js';
 import type { ServiceContext } from '../../lib/context.js';
 import { AppError } from '../../lib/errors.js';
 import { enforce, LIMITS } from '../../lib/limiter.js';
+import { assertWithinLimit } from '../../lib/plan-limits.js';
 import { assertAcceptablePassword, hashPassword } from '../auth/passwords.js';
 import { getMe } from '../auth/service.js';
 import { sendStaffInvitationEmail } from './emails.js';
@@ -79,13 +80,27 @@ export async function removeStaff(ctx: ServiceContext, userId: string): Promise<
   });
 }
 
+/** A staff member leaves the active tenant themselves. The owner can't leave their own tenant. */
+export async function leaveTeam(ctx: ServiceContext): Promise<void> {
+  if (ctx.membership?.role === 'owner') {
+    throw new AppError('BUSINESS_RULE', "Owners can't leave their own business. Delete it or transfer it instead.");
+  }
+  const userId = ctx.user!.id;
+  await getPrisma().$transaction(async (tx) => {
+    await tx.tenantMember.delete({ where: { tenantId_userId: { tenantId: ctx.tenant.id, userId } } });
+    await tx.session.updateMany({ where: { userId, activeTenantId: ctx.tenant.id }, data: { activeTenantId: null } });
+    await writeAuditLog({ ...actorOf(ctx), action: 'staff.left', targetType: 'user', targetId: userId }, tx);
+  });
+}
+
 function toInvitationSummary(i: { id: string; email: string; permissions: string[]; expiresAt: Date; createdAt: Date }): StaffInvitationSummary {
   return { id: i.id, email: i.email, permissions: i.permissions, expiresAt: i.expiresAt.toISOString(), createdAt: i.createdAt.toISOString() };
 }
 
 /**
  * Invites by email with a permission set. Re-inviting the same email replaces the pending
- * invitation. TODO(PLANS-AND-GATING): assertWithinLimit('staffSeats') once plans land.
+ * invitation. Pending invitations hold a seat (PLANS-AND-GATING.md: staffSeats), so the
+ * limit is checked here, not on accept.
  */
 export async function inviteStaff(ctx: ServiceContext, input: InviteStaffInput, appUrl: string): Promise<StaffInvitationSummary> {
   await enforce(LIMITS.invitesPerTenant, ctx.tenant.id);
@@ -101,11 +116,13 @@ export async function inviteStaff(ctx: ServiceContext, input: InviteStaffInput, 
   }
 
   const token = newToken();
-  const invitation = await prisma.$transaction(async (tx) => {
+  const invitation = await withTenantTransaction(ctx.tenant.id, async (tx) => {
+    // Re-inviting the same address replaces the old invitation, so it doesn't use a 2nd seat.
     await tx.staffInvitation.updateMany({
       where: { tenantId: ctx.tenant.id, email: input.email, acceptedAt: null, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await assertWithinLimit(tx, ctx, 'staffSeats');
     const created = await tx.staffInvitation.create({
       data: {
         tenantId: ctx.tenant.id,

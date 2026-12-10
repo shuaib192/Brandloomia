@@ -1,5 +1,5 @@
-// Single-use, hashed, expiring tokens for email verification, password reset and the
-// impersonation handoff (AUTH.md).
+// Single-use, hashed, expiring tokens for email verification, password reset, email change
+// and the impersonation handoff (AUTH.md).
 import { getPrisma, type UserTokenType } from '@brandloomia/db';
 import { newToken, hashSessionToken as sha256 } from '../../auth/sessions.js';
 import { AppError } from '../../lib/errors.js';
@@ -9,11 +9,13 @@ const TTL_MS: Record<UserTokenType, number> = {
   password_reset: 60 * 60 * 1000,
   // ADM-1: the admin's browser follows the link immediately; it's useless after 2 minutes.
   impersonation: 2 * 60 * 1000,
+  email_change: 24 * 60 * 60 * 1000,
 };
 
 export interface TokenExtras {
   impersonatedBy?: string;
   activeTenantId?: string;
+  newEmail?: string;
 }
 
 /** Creates a token (invalidating older unused ones of the same type). Returns the raw token. */
@@ -36,6 +38,7 @@ export interface ConsumedToken {
   userId: string;
   impersonatedBy: string | null;
   activeTenantId: string | null;
+  newEmail: string | null;
 }
 
 /** Marks the token used and returns it. Throws if invalid, used or expired. */
@@ -51,5 +54,5 @@ export async function consumeToken(token: string, type: UserTokenType): Promise<
     data: { usedAt: new Date() },
   });
   if (count !== 1) throw invalid;
-  return { userId: row.userId, impersonatedBy: row.impersonatedBy, activeTenantId: row.activeTenantId };
+  return { userId: row.userId, impersonatedBy: row.impersonatedBy, activeTenantId: row.activeTenantId, newEmail: row.newEmail };
 }

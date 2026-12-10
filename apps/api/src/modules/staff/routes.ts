@@ -2,7 +2,7 @@ import { ErrorResponse } from '@brandloomia/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { serviceContext } from '../../lib/context.js';
-import { requireDashboardHost, requireOwner } from '../../plugins/guards.js';
+import { requireDashboardHost, requireFeature, requireMember, requireOwner } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import {
   AcceptInvitationInput,
@@ -11,6 +11,7 @@ import {
   InvitationTokenQuery,
   InviteStaffInput,
   MeResponse,
+  MessageResponse,
   StaffInvitationList,
   StaffInvitationSummary,
   StaffList,
@@ -63,6 +64,23 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.post(
+    '/staff/leave',
+    {
+      preHandler: [requireMember],
+      schema: {
+        tags,
+        summary: 'Leave the active team (staff only)',
+        description: 'The owner gets 422. Your other tenants are unaffected; the dashboard has no active tenant afterwards.',
+        response: { 200: MessageResponse, ...errors },
+      },
+    },
+    async (request) => {
+      await staff.leaveTeam(serviceContext(request));
+      return { message: 'You left the team' };
+    },
+  );
+
   app.get(
     '/staff-invitations',
     { preHandler: [requireOwner], schema: { tags, summary: 'Pending invitations', response: { 200: StaffInvitationList, ...errors } } },
@@ -72,11 +90,13 @@ export const staffRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/staff-invitations',
     {
-      preHandler: [requireOwner],
+      preHandler: [requireOwner, requireFeature('staff')],
       schema: {
         tags,
         summary: 'Invite someone by email with a permission set (AUTH-9)',
-        description: 'Emails a 7-day link to `/accept-invite`. Re-inviting the same email replaces the pending invitation. 20/hour per tenant.',
+        description:
+          'Emails a 7-day link to `/accept-invite`. Re-inviting the same email replaces the pending invitation. 20/hour per tenant. ' +
+          'Needs the `staff` feature; pending invitations count towards `staffSeats` (403 PLAN_LIMIT_REACHED).',
         body: InviteStaffInput,
         response: { 201: StaffInvitationSummary, ...errors },
       },

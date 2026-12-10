@@ -62,3 +62,26 @@ export async function sendCustomerPasswordChangedEmail(to: string, b: Branding):
     text: `The password for your ${b.tenantName} account was just changed and your other devices were signed out.\n\nIf this wasn't you, reset your password straight away.`,
   });
 }
+
+export async function sendCustomerEmailChangeConfirmation(to: string, b: Branding, token: string): Promise<void> {
+  const link = `${b.siteUrl}/account/confirm-email?token=${encodeURIComponent(token)}`;
+  await enqueue(
+    'email.send',
+    {
+      to,
+      tenantId: b.tenantId,
+      subject: `Confirm your new email for ${b.tenantName}`,
+      text: `Confirm that you want to use this address for your ${b.tenantName} account:\n${link}\n\nThis link expires in 24 hours. If you didn't ask for this, ignore this email.`,
+    },
+    TOKEN_EMAIL,
+  );
+}
+
+export async function sendCustomerEmailChangedNotice(to: string, b: Branding): Promise<void> {
+  await enqueue('email.send', {
+    to,
+    tenantId: b.tenantId,
+    subject: `Your ${b.tenantName} email address was changed`,
+    text: `The email address on your ${b.tenantName} account was just changed. If this wasn't you, contact the store straight away.`,
+  });
+}

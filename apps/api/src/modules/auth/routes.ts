@@ -4,6 +4,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { forbidImpersonation, requireDashboardHost, requireUser } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import {
+  EmailChangeInput,
   LoginInput,
   MeResponse,
   MessageResponse,
@@ -13,6 +14,7 @@ import {
   SignupInput,
   SwitchTenantInput,
   TokenInput,
+  UpdateProfileInput,
 } from './schemas.js';
 import * as auth from './service.js';
 import { AppError } from '../../lib/errors.js';
@@ -87,6 +89,48 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     { preHandler: [requireUser], schema: { tags, summary: 'Current user, their tenants and the active tenant', response: { 200: MeResponse, ...errors } } },
     async (request) =>
       auth.getMe(request.session!.userId, request.tenant?.id ?? null, request.session!.impersonatedBy !== null),
+  );
+
+  app.patch(
+    '/auth/me',
+    { preHandler: [requireUser], schema: { tags, summary: 'Update your name', body: UpdateProfileInput, response: { 200: MeResponse, ...errors } } },
+    async (request) =>
+      auth.updateProfile(request.session!.userId, request.body.name, request.tenant?.id ?? null, request.session!.impersonatedBy !== null),
+  );
+
+  app.post(
+    '/auth/email/change',
+    {
+      preHandler: [requireUser, forbidImpersonation],
+      schema: {
+        tags,
+        summary: 'Change email address (sends a confirmation link to the new address)',
+        description: 'Needs the current password. Nothing changes until the link (24 h) is opened at `/confirm-email-change?token=`.',
+        body: EmailChangeInput,
+        response: { 202: MessageResponse, ...errors },
+      },
+    },
+    async (request, reply) =>
+      reply.code(202).send({
+        message: await auth.requestEmailChange(request.session!.userId, request.body, request.server.appConfig.appUrl),
+      }),
+  );
+
+  app.post(
+    '/auth/email/change/confirm',
+    {
+      schema: {
+        tags,
+        summary: 'Confirm an email change with the token from the link',
+        description: 'Switches the email, marks it verified and notifies the old address. 409 if someone took the address meanwhile.',
+        body: TokenInput,
+        response: { 200: MessageResponse, ...errors },
+      },
+    },
+    async (request) => {
+      await auth.confirmEmailChange(request.body.token, request.ip);
+      return { message: 'Email address updated' };
+    },
   );
 
   app.post(

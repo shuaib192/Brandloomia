@@ -38,3 +38,26 @@ export async function sendPasswordChangedEmail(to: string): Promise<void> {
     text: "Your password was just changed and you've been signed out of your other devices.\n\nIf this wasn't you, reset your password immediately and contact support.",
   });
 }
+
+export async function sendEmailChangeConfirmation(to: string, appUrl: string, token: string): Promise<void> {
+  const link = `${appUrl}/confirm-email-change?token=${encodeURIComponent(token)}`;
+  await enqueue(
+    'email.send',
+    {
+      to,
+      subject: 'Confirm your new Brandloomia email address',
+      text: `Confirm that you want to use this address for your Brandloomia account:\n${link}\n\nThis link expires in 24 hours. If you didn't ask for this, ignore this email.`,
+    },
+    TOKEN_EMAIL,
+  );
+}
+
+/** Sent to the old address so a hijacked account change doesn't go unnoticed. */
+export async function sendEmailChangedNotice(to: string, newEmail: string): Promise<void> {
+  const masked = newEmail.replace(/^(.).*(@.*)$/, '$1***$2');
+  await enqueue('email.send', {
+    to,
+    subject: 'Your Brandloomia email address was changed',
+    text: `The email address on your Brandloomia account was changed to ${masked}.\n\nIf this wasn't you, contact support straight away.`,
+  });
+}

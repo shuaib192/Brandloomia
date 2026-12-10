@@ -5,6 +5,7 @@ export {
   InvitationPreviewResponse,
   InviteStaffInput,
   MeResponse,
+  MessageResponse,
   StaffInvitationList,
   StaffInvitationSummary,
   StaffList,

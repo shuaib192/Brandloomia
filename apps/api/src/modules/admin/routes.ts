@@ -8,16 +8,25 @@ import {
   AdminListResponse,
   AdminLoginInput,
   AdminMeResponse,
+  AdminPlan,
+  AdminPlanList,
+  AssignMembershipInput,
+  CreatePlanInput,
+  MembershipSummary,
+  PlanIdParams,
+  UpdatePlanInput,
   AdminSummary,
   CreateAdminInput,
   ImpersonateInput,
   ImpersonationStartResponse,
   MessageResponse,
   PasswordChangeInput,
+  SetAdminPasswordInput,
   TenantIdParams,
   UpdateAdminInput,
   UserIdParams,
 } from './schemas.js';
+import * as plans from './plans-service.js';
 import * as admin from './service.js';
 
 const tags = [API_TAGS.admin];
@@ -123,6 +132,25 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.post(
+    '/admin/admins/:adminId/password',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: "Set another admin's password",
+        description: 'For an admin who forgot theirs. Clears their lockout and ends their sessions. Not for yourself (422).',
+        params: AdminIdParams,
+        body: SetAdminPasswordInput,
+        response: { 200: MessageResponse, ...errors },
+      },
+    },
+    async (request) => {
+      await admin.setAdminPassword(actor(request), request.params.adminId, request.body.newPassword);
+      return { message: 'Password set' };
+    },
+  );
+
+  app.post(
     '/admin/tenants/:tenantId/impersonations',
     {
       preHandler: [requireAdmin],
@@ -152,5 +180,61 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       await admin.sendUserPasswordReset(actor(request), request.params.userId, request.server.appConfig.appUrl);
       return reply.code(202).send({ message: 'Password reset email sent' });
     },
+  );
+
+  // ─── Plans (ADM-2) and manual assignment (BILL-6) ──────────────────────────
+
+  app.get(
+    '/admin/plans',
+    { preHandler: [requireAdmin], schema: { tags, summary: 'All plans, including private and inactive (ADM-2)', response: { 200: AdminPlanList, ...errors } } },
+    async () => ({ items: await plans.listPlans() }),
+  );
+
+  app.post(
+    '/admin/plans',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Create a plan (ADM-2)',
+        description: 'The key is permanent. A plan keyed `free` is what tenants without a current membership fall back to.',
+        body: CreatePlanInput,
+        response: { 201: AdminPlan, ...errors },
+      },
+    },
+    async (request, reply) => reply.code(201).send(await plans.createPlan(actor(request), request.body)),
+  );
+
+  app.patch(
+    '/admin/plans/:planId',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Edit a plan (ADM-2)',
+        description: 'Applies to every tenant on the plan within a minute. Lowering a limit never deletes anything.',
+        params: PlanIdParams,
+        body: UpdatePlanInput,
+        response: { 200: AdminPlan, ...errors },
+      },
+    },
+    async (request) => plans.updatePlan(actor(request), request.params.planId, request.body),
+  );
+
+  app.post(
+    '/admin/tenants/:tenantId/memberships',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Put a tenant on a plan manually (BILL-6)',
+        description: 'Cancels the current membership and starts an active one, by default for one plan term. Audited.',
+        params: TenantIdParams,
+        body: AssignMembershipInput,
+        response: { 201: MembershipSummary, ...errors },
+      },
+    },
+    async (request, reply) =>
+      reply.code(201).send(await plans.assignMembership(actor(request), request.params.tenantId, request.body)),
   );
 };

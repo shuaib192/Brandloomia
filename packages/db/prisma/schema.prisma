@@ -61,6 +61,7 @@ model UserToken {
   // impersonation only (ADM-1): which admin, and which tenant the session opens on
   impersonatedBy String?       @db.Uuid
   activeTenantId String?       @db.Uuid
+  newEmail       String? // email_change only: the address being confirmed
   expiresAt      DateTime
   usedAt         DateTime?
   createdAt      DateTime      @default(now())
@@ -74,6 +75,7 @@ enum UserTokenType {
   email_verification
   password_reset
   impersonation // one-time handoff from the admin app to the dashboard (2 minutes)
+  email_change // sent to the new address; confirming it switches User.email
 }
 
 // Platform-user sessions (AUTH.md#sessions). Only the SHA-256 hash of the token is stored.
@@ -1336,6 +1338,7 @@ model CustomerToken {
   customerId String            @db.Uuid
   type       CustomerTokenType
   tokenHash  String            @unique
+  newEmail   String? // email_change only
   expiresAt  DateTime
   usedAt     DateTime?
   createdAt  DateTime          @default(now())
@@ -1351,6 +1354,7 @@ enum CustomerTokenType {
   email_verification
   password_reset
   account_claim // guest → account (AUTH.md#end-customers)
+  email_change // sent to the new address; confirming it switches Customer.email
 }
 
 model CustomerAddress {

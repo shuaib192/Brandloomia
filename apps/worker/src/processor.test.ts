@@ -10,7 +10,12 @@ function job(name: string, data: unknown): Job {
 
 describe('job processor', () => {
   const send = vi.fn<EmailTransport['send']>().mockResolvedValue({ messageId: 'm1' });
-  const process = createProcessor({ log: pino({ level: 'silent' }), email: { send } });
+  const process = createProcessor({
+    log: pino({ level: 'silent' }),
+    email: { send },
+    enqueue: vi.fn(),
+    appUrl: 'http://app.brandloomia.test',
+  });
 
   it('validates the payload and runs the email.send handler', async () => {
     await process(job('email.send', { to: 'a@example.test', subject: 'Hi', text: 'Hello' }));

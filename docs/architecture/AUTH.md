@@ -32,7 +32,8 @@ Host-only cookies (no `Domain=` attribute) mean a session on one host is never s
 - Tokens: random, stored hashed, single-use.
 - Verification token valid 24 h; reset token valid 1 h.
 - Reset request always responds "If that email exists, we've sent a link" (no account enumeration).
-- Unverified users can log in and build, but **can't publish** or pay until verified.
+- Unverified users can log in and build, but **can't publish** or pay until verified. Routes enforce it with the `requireVerifiedEmail` guard (`apps/api/src/plugins/guards.ts`): `403 EMAIL_NOT_VERIFIED`. Put it on publish, plan checkout and payout-account routes when they're built.
+- Email change: the new address gets a 24 h confirmation link; nothing changes until it's opened. The old address is told afterwards. Needs the current password; not allowed while impersonating.
 
 ## Rate limiting (AUTH-10)
 
@@ -114,6 +115,9 @@ Served by `apps/api/src/modules/auth` on the dashboard host only (`app.<root>`; 
 | `POST /auth/login` | — | 5 / 15 min per email, 20 / 15 min per IP; 10 failures lock the account for 30 min. Same error for unknown email and wrong password. |
 | `POST /auth/logout`, `POST /auth/logout-all` | session | |
 | `GET /auth/me` | session | User, their tenants, active tenant. |
+| `PATCH /auth/me` | session | `{ name }` (null clears it). |
+| `POST /auth/email/change` | session | `{ newEmail, currentPassword }` → `202`; emails the new address. 409 if it's taken. |
+| `POST /auth/email/change/confirm` | — | `{ token }`. Switches the email (verified), audits `user.email.changed`, emails the old address. |
 | `POST /auth/active-tenant` | session | Switch tenant; must be a member of an active tenant. |
 | `POST /auth/email/verify` | — | `{ token }` from the link. Single use, 24 h. |
 | `POST /auth/email/resend` | session | 3/hour per user. |
@@ -122,7 +126,7 @@ Served by `apps/api/src/modules/auth` on the dashboard host only (`app.<root>`; 
 | `POST /auth/password/change` | session | Needs the current password; signs out other sessions. |
 | `GET /tenants/slug-availability?slug=` | — | `{ available, reason?: invalid \| reserved \| taken }` for the onboarding form. |
 
-**Frontend pages the emails link to** (dashboard, `APP_URL`): `/verify-email?token=…` → `POST /api/auth/email/verify`; `/reset-password?token=…` → `POST /api/auth/password/reset`.
+**Frontend pages the emails link to** (dashboard, `APP_URL`): `/verify-email?token=…` → `POST /api/auth/email/verify`; `/reset-password?token=…` → `POST /api/auth/password/reset`; `/confirm-email-change?token=…` → `POST /api/auth/email/change/confirm`.
 
 Implementation notes:
 - Email- and user-keyed limits use Redis counters (`apps/api/src/lib/limiter.ts`) so they hold across API instances; the global per-IP limit stays in memory.
@@ -139,6 +143,7 @@ Served by `apps/api/src/modules/admin` on the admin host only (`admin.<root>`; 4
 | `POST /admin/auth/password/change` | Ends the admin's other sessions. |
 | `GET /admin/admins`, `POST /admin/admins` | Create admins (409 on duplicate email). |
 | `PATCH /admin/admins/:adminId` `{ isActive }` | Deactivating ends their sessions; you can't deactivate yourself (422). |
+| `POST /admin/admins/:adminId/password` `{ password }` | Set another admin's password (not your own: 422, use password change). Clears lockout, ends their sessions; audited. |
 | `POST /admin/tenants/:tenantId/impersonations` `{ reason }` | ADM-1. Returns `{ url, expiresAt }`; audited with the reason. Tenant must be active. |
 | `POST /admin/users/:userId/password-reset` | ADM-1: emails the user a normal reset link; audited. |
 
@@ -151,22 +156,23 @@ Dashboard side of impersonation (`modules/auth`):
 | `POST /auth/impersonation` `{ token }` | Called by the dashboard page `/impersonate?token=…`. Sets the 30-minute `bl_session`; `GET /auth/me` returns `impersonated: true`. |
 | `POST /auth/impersonation/end` | The banner's "End" button. Logging out also ends it. Audited as `admin.impersonation.ended`. |
 
-Blocked while impersonating (`forbidImpersonation` guard, 403): password change, log out everywhere, resend verification, switching tenant, accepting staff invitations. Add the guard to payment and payout-account routes when they're built.
+Blocked while impersonating (`forbidImpersonation` guard, 403): password change, email change, log out everywhere, resend verification, switching tenant, accepting staff invitations. Add the guard to payment and payout-account routes when they're built.
 
 ## Staff API (implemented, AUTH-9)
 
-Dashboard host. Everything except preview/accept is **owner-only**. `StaffInvitation` is a platform table (the link is opened before the tenant is known), so the service filters by the session's tenant; another tenant's ids are 404.
+Dashboard host. Everything except preview, accept and leave is **owner-only**. `StaffInvitation` is a platform table (the link is opened before the tenant is known), so the service filters by the session's tenant; another tenant's ids are 404.
 
 | Endpoint | Notes |
 |---|---|
 | `GET /staff` | Owner and staff with permissions. |
 | `PATCH /staff/:userId` `{ permissions }` | Staff only; the owner's access can't be changed (422). |
 | `DELETE /staff/:userId` | Access ends at once (their sessions lose this tenant). |
+| `POST /staff/leave` | Any staff member leaves the team (the owner can't: 422). |
 | `GET /staff-invitations`, `POST /staff-invitations` `{ email, permissions }`, `DELETE /staff-invitations/:invitationId` | Invite links last 7 days; re-inviting replaces the pending one; 20 invites/hour per tenant; existing members → 409. |
 | `GET /staff-invitations/preview?token=` | For the `/accept-invite?token=…` page: tenant name, email, permissions, `accountExists`. |
 | `POST /staff-invitations/accept` `{ token, name?, password? }` | Existing accounts must be logged in as the invited email (401/403 otherwise). New invitees set a password; the account is created already verified and logged in. |
 
-Staff seat limits (`staffSeats`) are enforced once plans land (PLANS-AND-GATING.md).
+Inviting needs the `staff` plan feature, and pending invitations count towards `staffSeats` with the members (PLANS-AND-GATING.md), so accepting never needs a second check.
 
 ## Customer API (implemented, AUTH-8)
 
@@ -181,10 +187,11 @@ Tenant sites only (tenant from Host; 404 on platform hosts and unknown/inactive 
 | `POST /storefront/account/password/forgot` | Always 202, same message. Guests get a claim link; others a reset link (1 h). |
 | `POST /storefront/account/password/reset` `{ token, password }` | Accepts reset and claim tokens; verifies the email; signs out every session. |
 | `POST /storefront/account/password/change` | Signs out other sessions. |
+| `POST /storefront/account/email/change`, `POST /storefront/account/email/change/confirm` | Same flow as platform users; the link opens `/account/confirm-email?token=` on the store. |
 
 Customer emails name the tenant and link to the tenant's own host: `/account/verify-email?token=…` and `/account/reset-password?token=…` (the same page sets a password for claims). Guest checkout will call `findOrCreateGuestCustomer()` (`modules/customers/service.ts`).
 
-**Frontend pages these flows need:** dashboard `/impersonate?token=`, `/accept-invite?token=`; storefront `/account/verify-email?token=`, `/account/reset-password?token=`.
+**Frontend pages these flows need:** dashboard `/impersonate?token=`, `/accept-invite?token=`, `/confirm-email-change?token=`; storefront `/account/verify-email?token=`, `/account/reset-password?token=`, `/account/confirm-email?token=`.
 
 ## Google OAuth (AUTH-4, v1.1)
 

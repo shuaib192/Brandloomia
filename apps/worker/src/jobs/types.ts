@@ -2,9 +2,18 @@ import type { JobName, JobPayload } from '@brandloomia/shared';
 import type { Logger } from 'pino';
 import type { EmailTransport } from '../email.js';
 
-export interface JobContext {
+/** Adds a job to the queue. `jobId` dedupes: a second add with the same id is a no-op. */
+export type Enqueue = <N extends JobName>(name: N, payload: JobPayload<N>, options?: { jobId?: string }) => Promise<void>;
+
+export interface WorkerDeps {
   log: Logger;
   email: EmailTransport;
+  enqueue: Enqueue;
+  /** Dashboard origin for links in emails. */
+  appUrl: string;
+}
+
+export interface JobContext extends WorkerDeps {
   jobId: string | undefined;
   attempt: number;
 }

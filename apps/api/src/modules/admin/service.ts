@@ -188,6 +188,31 @@ export async function setAdminActive(actor: AdminActor, adminId: string, isActiv
 }
 
 /**
+ * Admins have no emailed reset: another admin sets a new password, which clears any lockout and
+ * ends the target's sessions. Change your own password with changeAdminPassword instead.
+ */
+export async function setAdminPassword(actor: AdminActor, adminId: string, newPassword: string): Promise<void> {
+  if (adminId === actor.adminId) {
+    throw new AppError('BUSINESS_RULE', 'Use "change password" for your own account');
+  }
+  assertAcceptablePassword(newPassword, 'newPassword');
+  const passwordHash = await hashPassword(newPassword);
+  await getPrisma().$transaction(async (tx) => {
+    const target = await tx.adminUser.findUnique({ where: { id: adminId }, select: { id: true } });
+    if (!target) throw new AppError('NOT_FOUND', 'Not found');
+    await tx.adminUser.update({
+      where: { id: adminId },
+      data: { passwordHash, passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null },
+    });
+    await tx.adminSession.deleteMany({ where: { adminUserId: adminId } });
+    await writeAuditLog(
+      { action: 'admin.password.set', actorType: 'admin', actorId: actor.adminId, targetType: 'admin', targetId: adminId, ip: actor.ip },
+      tx,
+    );
+  });
+}
+
+/**
  * ADM-1: issues a one-time (2-minute) link that opens a 30-minute dashboard session as the
  * tenant's owner. A reason is required and recorded with the start in AuditLog.
  */

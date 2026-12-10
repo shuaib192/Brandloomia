@@ -1,5 +1,6 @@
 export {
   CustomerLoginInput,
+  EmailChangeInput,
   CustomerMeResponse,
   CustomerProfileUpdate,
   CustomerSignupInput,
