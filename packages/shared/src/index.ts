@@ -11,6 +11,7 @@ export * from './money.js';
 export * from './pagination.js';
 export * from './patch.js';
 export * from './plans.js';
+export * from './publishing.js';
 export * from './sections/index.js';
 export * from './site.js';
 export * from './starter-content.js';

@@ -61,7 +61,7 @@ Jobs run on **BullMQ backed by Redis** (decided 2026-12-09, replacing the earlie
 | `membership.expiry-sweep` | Daily cron 02:00 WAT |
 | `membership.reminders` | Daily cron 09:00 WAT |
 | `media.process-image` | After upload confirmed |
-| `site.revalidate` | After publish |
+| `site.revalidate` | After a site publish/unpublish, or a post publish/unpublish/archive/delete. Never after a plain edit |
 | `tenant.hard-delete` | 30 days after soft delete |
 | `domain.recheck` | Hourly for pending custom domains |
 

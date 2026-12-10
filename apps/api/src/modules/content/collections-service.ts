@@ -52,7 +52,7 @@ async function removeOrdered(ctx: ServiceContext, pick: (tx: Tx) => OrderedDeleg
 
 // ─── Services ────────────────────────────────────────────────────────────────
 
-function serviceResponse(s: Service): ServiceResponse {
+export function serviceResponse(s: Service): ServiceResponse {
   return {
     id: s.id,
     name: s.name,
@@ -135,7 +135,7 @@ export async function reorderServices(ctx: ServiceContext, ids: string[]) {
 
 // ─── Testimonials ────────────────────────────────────────────────────────────
 
-function testimonialResponse(t: Testimonial): TestimonialResponse {
+export function testimonialResponse(t: Testimonial): TestimonialResponse {
   return {
     id: t.id,
     authorName: t.authorName,
@@ -186,7 +186,7 @@ export async function reorderTestimonials(ctx: ServiceContext, ids: string[]) {
 
 // ─── Team ────────────────────────────────────────────────────────────────────
 
-function teamResponse(m: TeamMember): TeamMemberResponse {
+export function teamResponse(m: TeamMember): TeamMemberResponse {
   return {
     id: m.id,
     name: m.name,
@@ -241,7 +241,7 @@ export async function reorderTeamMembers(ctx: ServiceContext, ids: string[]) {
 
 // ─── FAQs ────────────────────────────────────────────────────────────────────
 
-function faqResponse(f: Faq): FaqResponse {
+export function faqResponse(f: Faq): FaqResponse {
   return {
     id: f.id,
     question: f.question,

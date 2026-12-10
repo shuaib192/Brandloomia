@@ -10,6 +10,7 @@ import { createEmailTransport } from './email.js';
 import { handlers, SCHEDULE_TIMEZONE, schedules } from './jobs/index.js';
 import type { Enqueue } from './jobs/types.js';
 import { createProcessor } from './processor.js';
+import { createWebRevalidator } from './revalidate.js';
 import { createS3Storage } from './storage.js';
 
 // Background job runner — BullMQ on Redis (ADR-0006).
@@ -35,6 +36,7 @@ const processor = createProcessor({
   enqueue,
   appUrl: appUrlOf(env),
   storage: createS3Storage(env),
+  revalidate: createWebRevalidator(env, log),
 });
 const worker = new Worker(QUEUE_NAME, processor, {
   connection,

@@ -10,7 +10,8 @@
 // the deletes go through each tenant's own transaction.
 import { forTenant, withTenantTransaction } from '@brandloomia/db';
 import { getPrismaAdmin } from '@brandloomia/db/admin';
-import { assetPrefix, IMAGE_WIDTHS, type MediaVariant } from '@brandloomia/shared';
+import { assetPrefix, IMAGE_WIDTHS, LiveMediaMap, type MediaVariant } from '@brandloomia/shared';
+import { z } from 'zod';
 import sharp from 'sharp';
 import type { WorkerStorage } from '../storage.js';
 import type { JobHandler } from './types.js';
@@ -100,6 +101,22 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const ABANDONED_AFTER_MS = DAY_MS;
 export const UNDO_WINDOW_MS = 7 * DAY_MS;
 
+const WithMedia = z.object({ media: LiveMediaMap });
+
+/** Media ids the published site and live posts use (their `media` maps). */
+async function liveMediaIds(tenantId: string): Promise<Set<string>> {
+  return withTenantTransaction(tenantId, async (tx) => {
+    const ids = new Set<string>();
+    const site = await tx.site.findFirst({ where: { status: 'published' }, select: { liveSnapshot: true } });
+    const posts = await tx.post.findMany({ where: { liveSlug: { not: null } }, select: { live: true } });
+    for (const doc of [site?.liveSnapshot, ...posts.map((p) => p.live)]) {
+      const parsed = WithMedia.safeParse(doc);
+      if (parsed.success) for (const id of Object.keys(parsed.data.media)) ids.add(id);
+    }
+    return ids;
+  });
+}
+
 export const mediaCleanup: JobHandler<'media.cleanup'> = async (_payload, ctx) => {
   const storage = storageOrThrow(ctx.storage);
   const now = Date.now();
@@ -119,7 +136,14 @@ export const mediaCleanup: JobHandler<'media.cleanup'> = async (_payload, ctx) =
   for (const a of due) byTenant.set(a.tenantId, [...(byTenant.get(a.tenantId) ?? []), a]);
 
   let removed = 0;
-  for (const [tenantId, assets] of byTenant) {
+  let kept = 0;
+  for (const [tenantId, candidates] of byTenant) {
+    // Deleted from the library but still on the live site (published before the delete):
+    // keep the files until a publish stops using them (SITE-BUILDER.md#draft-vs-live).
+    const live = await liveMediaIds(tenantId);
+    const assets = candidates.filter((a) => !live.has(a.id));
+    kept += candidates.length - assets.length;
+    if (assets.length === 0) continue;
     for (const a of assets) await storage.deletePrefix(assetPrefix(tenantId, a.id, a.kind));
     // Objects first, then rows: a crash in between leaves a row the next run retries.
     const { count } = await withTenantTransaction(tenantId, (tx) =>
@@ -127,5 +151,5 @@ export const mediaCleanup: JobHandler<'media.cleanup'> = async (_payload, ctx) =
     );
     removed += count;
   }
-  ctx.log.info({ removed, tenants: byTenant.size }, 'media cleanup done');
+  ctx.log.info({ removed, keptForLiveSite: kept, tenants: byTenant.size }, 'media cleanup done');
 };

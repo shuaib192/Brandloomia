@@ -29,7 +29,7 @@ function table(tx: Tx, kind: CategoryKind) {
   };
 }
 
-function toResponse(c: CategoryRow): CategoryResponse {
+export function toCategoryResponse(c: CategoryRow): CategoryResponse {
   return {
     id: c.id,
     name: c.name,
@@ -45,7 +45,7 @@ export const notFound = NOT_FOUND;
 
 export async function listCategories(ctx: ServiceContext, kind: CategoryKind): Promise<CategoryResponse[]> {
   return withTenantTransaction(ctx.tenant.id, async (tx) =>
-    (await table(tx, kind).findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(toResponse),
+    (await table(tx, kind).findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(toCategoryResponse),
   );
 }
 
@@ -62,7 +62,7 @@ export async function createCategory(ctx: ServiceContext, kind: CategoryKind, in
         ...(kind === 'post' ? { description: input.description } : {}),
       },
     });
-    return toResponse(row);
+    return toCategoryResponse(row);
   });
 }
 
@@ -85,7 +85,7 @@ export async function updateCategory(ctx: ServiceContext, kind: CategoryKind, id
         ...(kind === 'post' && input.description !== undefined ? { description: input.description } : {}),
       },
     });
-    return toResponse(row);
+    return toCategoryResponse(row);
   });
 }
 
@@ -102,7 +102,7 @@ export async function reorderCategories(ctx: ServiceContext, kind: CategoryKind,
   return withTenantTransaction(ctx.tenant.id, async (tx) => {
     const t = table(tx, kind);
     await reorder(t, ids);
-    return (await t.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(toResponse);
+    return (await t.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(toCategoryResponse);
   });
 }
 

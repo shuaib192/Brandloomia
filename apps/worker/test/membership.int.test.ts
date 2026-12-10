@@ -22,6 +22,7 @@ const ctx = (): JobContext => ({
   email: { send: vi.fn() },
   appUrl: 'http://app.brandloomia.test',
   storage: null,
+  revalidate: null,
   jobId: 'test',
   attempt: 1,
   enqueue: async (name, payload, options) => {

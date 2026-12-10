@@ -2,6 +2,7 @@ import type { JobName } from '@brandloomia/shared';
 import { emailSend } from './email-send.js';
 import { mediaCleanup, mediaProcessImage } from './media.js';
 import { membershipExpirySweep, membershipReminders } from './membership.js';
+import { siteRevalidate } from './site.js';
 import type { JobHandler } from './types.js';
 
 /** One handler per job name. Unregistered jobs fail loudly (and are retried, then kept as failed). */
@@ -11,6 +12,7 @@ export const handlers: { [N in JobName]?: JobHandler<N> } = {
   'membership.reminders': membershipReminders,
   'media.process-image': mediaProcessImage,
   'media.cleanup': mediaCleanup,
+  'site.revalidate': siteRevalidate,
 };
 
 /** Repeatable jobs (crons are in WAT — CONVENTIONS.md#dates). Add an entry when its handler exists. */

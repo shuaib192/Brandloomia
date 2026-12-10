@@ -1,7 +1,7 @@
 // Content collections (BLOG-1..3): posts and categories, portfolio, services, testimonials,
 // team, FAQs. Plan gating, staff permissions and tenant isolation (MULTI-TENANCY.md §4).
 import { randomUUID } from 'node:crypto';
-import { withTenantTransaction } from '@brandloomia/db';
+import { getPrisma, withTenantTransaction } from '@brandloomia/db';
 import {
   ErrorResponse,
   type CategoryResponse,
@@ -15,13 +15,14 @@ import {
 } from '@brandloomia/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createMemoryStorage } from '../src/lib/storage.js';
 import { buildTestApp, member, sessionCookie, user } from './helpers/app.js';
 import { client, GOOD_PASSWORD, uniqueEmail, uniqueSlug } from './helpers/auth.js';
 import { givePlan, type PlanShape } from './helpers/plans.js';
 
 let app: FastifyInstance;
 beforeAll(async () => {
-  app = await buildTestApp();
+  app = await buildTestApp({ storage: createMemoryStorage() });
 });
 afterAll(() => app.close());
 
@@ -32,8 +33,11 @@ async function owner(plan: PlanShape | null = { features: { blog: true } }) {
   const c = client(app);
   const res = await c.post('/auth/signup', { email: uniqueEmail(), password: GOOD_PASSWORD, tenant: { name: 'Ada Studio', slug: uniqueSlug() } });
   expect(res.statusCode).toBe(201);
-  const tenantId = res.json<MeResponse>().activeTenantId!;
+  const me = res.json<MeResponse>();
+  const tenantId = me.activeTenantId!;
   if (plan) await givePlan(tenantId, plan);
+  // Publishing needs a verified email (AUTH.md).
+  await getPrisma().user.update({ where: { id: me.user.id }, data: { emailVerifiedAt: new Date() } });
   return { c, tenantId };
 }
 
@@ -72,11 +76,15 @@ describe('blog posts and categories (BLOG-1)', () => {
     expect((await o.c.post('/posts', { title: 'Crème Brûlée at Home', content: doc('x') })).json<PostResponse>().slug).toBe('creme-brulee-at-home-2');
     expect(errorOf(await o.c.post('/posts', { title: 'Other', slug: 'creme-brulee-at-home', content: doc('x') })).code).toBe('CONFLICT');
 
-    const published = (await o.c.patch(`/posts/${post.id}`, { status: 'published' })).json<PostResponse>();
+    // Publishing is its own action (SITE-BUILDER.md#draft-vs-live); PATCH can't set status.
+    expect((await o.c.patch(`/posts/${post.id}`, { status: 'published' })).statusCode).toBe(400);
+    const published = (await o.c.post(`/posts/${post.id}/publish`)).json<PostResponse>();
+    expect(published).toMatchObject({ status: 'published', live: { slug: 'creme-brulee-at-home' }, hasUnpublishedChanges: false });
     expect(published.publishedAt).not.toBeNull();
     // Unpublish and republish: first publish date is kept.
-    await o.c.patch(`/posts/${post.id}`, { status: 'draft' });
-    expect((await o.c.patch(`/posts/${post.id}`, { status: 'published', title: 'New title' })).json<PostResponse>()).toMatchObject({
+    expect((await o.c.post(`/posts/${post.id}/unpublish`)).json<PostResponse>()).toMatchObject({ status: 'draft', live: null });
+    await o.c.patch(`/posts/${post.id}`, { title: 'New title' });
+    expect((await o.c.post(`/posts/${post.id}/publish`)).json<PostResponse>()).toMatchObject({
       publishedAt: published.publishedAt,
       title: 'New title',
       slug: 'creme-brulee-at-home',

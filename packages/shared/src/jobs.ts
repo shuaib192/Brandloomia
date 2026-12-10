@@ -22,7 +22,8 @@ export const JobPayloads = {
   'membership.reminders': z.object({}),
   'media.process-image': z.object({ tenantId: Id, mediaAssetId: Id }),
   'media.cleanup': z.object({}),
-  'site.revalidate': z.object({ tenantId: Id }),
+  // No postId: the whole site (publish, unpublish). With postId: that post and the post list.
+  'site.revalidate': z.object({ tenantId: Id, postId: Id.optional() }),
   'tenant.hard-delete': z.object({ tenantId: Id }),
   'domain.recheck': z.object({ domainId: Id }),
 } as const;

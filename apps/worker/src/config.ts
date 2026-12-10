@@ -19,6 +19,10 @@ const Env = z
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     SMTP_SECURE: z.stringbool().default(false),
+    // site.revalidate (SITE-BUILDER.md#publishing-and-caching): web's revalidate endpoint and
+    // the shared secret it checks. Unset: revalidation is skipped (local dev without web).
+    WEB_REVALIDATE_URL: z.url().optional(),
+    REVALIDATE_SECRET: z.string().min(32).optional(),
     SENTRY_DSN: z.url().optional(),
     RELEASE: z.string().optional(),
   });

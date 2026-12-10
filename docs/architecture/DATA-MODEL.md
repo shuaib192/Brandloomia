@@ -56,6 +56,8 @@ Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `StaffInvitat
 | Site | `Site`, `Page`, `Section`, `Menu`, `MenuItem`, `MediaAsset`, `ContactMessage` | v1 |
 | | `SiteVersion` | v1.1 |
 | Content | `Post`, `PostCategory`, `PortfolioItem`, `PortfolioCategory`, `PortfolioImage`, `Service`, `Testimonial`, `TeamMember`, `Faq` | v1 |
+
+`Post.live` / `Post.liveSlug` hold the post as last published (each post publishes on its own, SITE-BUILDER.md#draft-vs-live). They're set and cleared together (CHECK) and `liveSlug` is unique per tenant. The other collections go live inside `Site.liveSnapshot`.
 | Shop | `Category`, `Product`, `ProductImage`, `Variant`, `Customer`, `CustomerSession`, `CustomerToken`, `CustomerAddress`, `Cart`, `CartItem`, `Order`, `OrderItem`, `OrderEvent`, `ShippingZone`, `ShippingMethod` | v1 |
 | | `Coupon`, `CouponRedemption`, `Review`, `WishlistItem` | v1.1 |
 | Analytics | `PageViewDaily` (aggregated counts per path per day) | v1 |

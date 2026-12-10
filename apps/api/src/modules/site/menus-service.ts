@@ -14,14 +14,14 @@ interface ItemRow {
   link: unknown;
 }
 
-function toTree(items: ItemRow[]): MenuResponse['items'] {
+export function toTree(items: ItemRow[]): MenuResponse['items'] {
   const leaf = (i: ItemRow) => ({ id: i.id, label: i.label, link: Link.parse(i.link) });
   return items
     .filter((i) => i.parentId === null)
     .map((top) => ({ ...leaf(top), children: items.filter((c) => c.parentId === top.id).map(leaf) }));
 }
 
-const ITEM_QUERY = {
+export const ITEM_QUERY = {
   orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
   select: { id: true, parentId: true, label: true, link: true },
 } satisfies Prisma.MenuItemFindManyArgs;

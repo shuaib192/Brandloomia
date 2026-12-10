@@ -6,7 +6,7 @@ import { ErrorResponse } from '@brandloomia/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { serviceContext, type ServiceContext } from '../../lib/context.js';
-import { requireDashboardHost, requireFeature, requireMember, requirePermission } from '../../plugins/guards.js';
+import { requireDashboardHost, requireFeature, requireMember, requirePermission, requireVerifiedEmail } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import * as categories from './categories-service.js';
 import * as collections from './collections-service.js';
@@ -156,9 +156,37 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
     list: PostList,
     listQuery: PostListQuery,
     write: manageBlog,
-    description: 'Needs the `blog` plan feature. Slug defaults to one made from the title. `publishedAt` is set the first time the status becomes `published`.',
+    description: 'Needs the `blog` plan feature. Slug defaults to one made from the title. Saving changes the draft only; see POST /posts/:id/publish.',
     svc: { list: posts.listPosts, get: posts.getPost, create: posts.createPost, update: posts.updatePost, remove: posts.deletePost },
   });
+
+  // Each post publishes on its own (SITE-BUILDER.md#draft-vs-live). Publishing needs a
+  // verified email (AUTH.md); taking a post down doesn't.
+  app.post(
+    '/posts/:id/publish',
+    {
+      preHandler: [...manageBlog, requireVerifiedEmail],
+      schema: {
+        tags,
+        summary: 'Publish a blog post',
+        description:
+          'Copies the draft into the live post and revalidates it. Republish after editing a live post to show the edits. 409 if another live post uses the address; 422 if an image is missing or still processing.',
+        params: IdParams,
+        response: { 200: PostResponse, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => posts.publishPost(serviceContext(request), app.storage, request.params.id),
+  );
+  app.post(
+    '/posts/:id/unpublish',
+    { preHandler: manageBlog, schema: { tags, summary: 'Take a post off the site (back to draft)', params: IdParams, response: { 200: PostResponse, ...errors } } },
+    async (request) => posts.takeDownPost(serviceContext(request), request.params.id, 'draft'),
+  );
+  app.post(
+    '/posts/:id/archive',
+    { preHandler: manageBlog, schema: { tags, summary: 'Archive a post (off the site, kept)', params: IdParams, response: { 200: PostResponse, ...errors } } },
+    async (request) => posts.takeDownPost(serviceContext(request), request.params.id, 'archived'),
+  );
 
   // Portfolio (BLOG-2)
   categoryRoutes(app, 'portfolio', '/portfolio-categories', manage);

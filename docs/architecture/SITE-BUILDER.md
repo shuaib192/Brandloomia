@@ -143,7 +143,7 @@ Rules shared by all collections:
 - **References:** media ids must be live, non-failed assets of this tenant, and `categoryId` must be one of this tenant's categories of the right kind (400 otherwise).
 - **PATCH** changes only the fields sent. Update schemas are built with `patchOf()` (`packages/shared/src/patch.ts`), because Zod's `.partial()` keeps `.default()`s and would reset unsent fields.
 - **Rich text** uses the same allow-list as sections (see Rich text above).
-- Nothing here changes the live site. Portfolio, services, testimonials, team and FAQs (with `isPublished: true`) go live on the next site publish; each post goes live through its own publish (see Draft vs live). The publish endpoints come with the publishing step.
+- Nothing here changes the live site. Portfolio, services, testimonials, team and FAQs (with `isPublished: true`) go live on the next site publish; each post goes live through its own publish (see Draft vs live).
 
 ---
 
@@ -165,9 +165,36 @@ Rules shared by all collections:
 - Edits to a live post stay in draft until that post is published again. Unpublishing or archiving removes the live copy.
 - `publishedAt` is set on the first publish and kept after that.
 - Post categories and their order go live with the site publish. Post pages are still served only while the site itself is published.
-- This needs a live-copy column on `Post` (a migration in the publishing step). `status` alone is not enough, because a live post can have unpublished edits.
+- Stored in `Post.live` (the published copy, Zod `LivePost`) and `Post.liveSlug` (its public address, unique per tenant). `status` alone isn't enough, because a live post can have unpublished edits (`hasUnpublishedChanges` in the API).
 
 Products are **not** in the snapshot: price and stock must be current, so they're read live (commerce step).
+
+### Publishing API (implemented)
+
+| Endpoint | Who | Notes |
+|---|---|---|
+| `POST /site/publish` `{ note? }` | `site.publish`, verified email | Builds and stores the snapshot, writes a `SiteVersion` (last 10 kept), audit `site.published`, then enqueues `site.revalidate`. 422 `BUSINESS_RULE` with `details.problems` (`{ where: { pageId?, sectionId?, menu?, field? }, message }`) when: no published home page, a section fails its schema, a section or menu links to an unpublished page, or an image is deleted, failed or still processing. 503 if images are used and storage isn't configured. |
+| `POST /site/unpublish` | `site.publish` | Visitors see "coming soon". 409 if not published. |
+| `GET /site/preview` | any member | The draft in the snapshot shape, including unpublished pages, plus the `problems` a publish would hit. Never fails on problems. |
+| `GET /site/versions` | any member | Recent publishes. Rollback is v1.1. |
+| `POST /posts/:id/publish` | `content.manage`, `blog` feature, verified email | Copies the draft into `Post.live`; revalidates that post and the list. 409 if another live post has the address; 422 for image problems. |
+| `POST /posts/:id/unpublish`, `POST /posts/:id/archive` | `content.manage`, `blog` feature | Removes the live copy (status `draft` / `archived`); the draft is kept. |
+
+What's frozen at publish: pages (published only, visible sections only, in order), menus, template, theme, settings, the published items of every collection plus both category lists, and a `media` map of every image used (`id → { url, alt, width, height, variants }`). Media library edits (alt text, deletes) don't change the live site until the next publish. `media.cleanup` keeps the files of deleted assets that the published site or a live post still uses.
+
+What's applied when the site is read, not frozen (so plan changes don't need a republish, PLANS-AND-GATING.md#downgrades-and-expiry): sections whose plan feature is gone are left out, `showBranding` follows `removeBranding`, the blog is hidden without `blog`, and a tenant with no plan at all gets `unavailable`.
+
+### What the public site reads (implemented)
+
+Server-side only, over the internal network (`/internal/*` isn't routed by Caddy, SECURITY.md):
+
+| Endpoint | Returns |
+|---|---|
+| `GET /internal/sites/resolve?host=` | `{ state: 'live', tenant, site: LiveSnapshot, publishedAt, showBranding, features }`, or `{ state: 'coming-soon' \| 'unavailable', tenant }`. Unknown, unverified or inactive host: plain 404. |
+| `GET /internal/sites/posts?host=&cursor&limit&category=` | Live posts, newest first (no body). `category` is a post category slug as published with the site. 404 unless the site is live and the plan has `blog`. |
+| `GET /internal/sites/posts/:slug?host=` | One live post by its live address. |
+
+**Revalidation contract (Proposed; `web` side not built yet):** the worker's `site.revalidate` POSTs `{ "tags": [...] }` to `WEB_REVALIDATE_URL` with header `x-revalidate-secret: <REVALIDATE_SECRET>`. Web checks the secret and calls `revalidateTag` for each tag. Tag names come from `cacheTags` in `packages/shared/src/publishing.ts`. A non-2xx answer makes the job retry. With the variables unset, the job logs and skips, so local dev works without web.
 
 ---
 

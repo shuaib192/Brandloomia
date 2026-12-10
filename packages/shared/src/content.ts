@@ -61,9 +61,8 @@ export const CreatePostInput = z
     categoryId: z.uuid().nullable().default(null),
     coverImageId: MediaId.default(null),
     seo: PageSeo.default({ noindex: false }),
-    status: PostStatus.default('draft'),
   })
-  .meta({ id: 'CreatePostInput' });
+  .meta({ id: 'CreatePostInput', description: 'Posts start as drafts. Going live is POST /posts/:id/publish.' });
 export type CreatePostInput = z.infer<typeof CreatePostInput>;
 export const UpdatePostInput = updateOf(CreatePostInput, 'UpdatePostInput');
 export type UpdatePostInput = z.infer<typeof UpdatePostInput>;
@@ -78,9 +77,14 @@ export const PostResponse = z
     categoryId: z.uuid().nullable(),
     coverImageId: z.uuid().nullable(),
     seo: PageSeo,
+    /** draft: not live. published: live (see `live`). archived: taken down and kept. */
     status: PostStatus,
     /** Set the first time the post is published; kept if it's unpublished and republished. */
     publishedAt: z.iso.datetime().nullable(),
+    /** The live version, if the post is live: its address and when it went live. */
+    live: z.object({ slug: z.string(), publishedAt: z.iso.datetime() }).nullable(),
+    /** Live, and edited since: the edits show only after publishing again. */
+    hasUnpublishedChanges: z.boolean(),
     authorId: z.uuid().nullable(),
     ...Timestamps,
   })

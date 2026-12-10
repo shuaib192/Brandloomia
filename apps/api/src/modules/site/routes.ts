@@ -1,14 +1,15 @@
 // Site builder API (SITE-1..6, TEN-2). Dashboard host only. Any member can read; changing
 // anything needs `site.edit` (owners always pass); onboarding is owner-only.
 // docs/architecture/SITE-BUILDER.md, AUTH.md#tenant-staff-permissions
-import { ErrorResponse } from '@brandloomia/shared';
+import { ErrorResponse, LiveSnapshot, PublishProblem, PublishResponse, SiteVersionList } from '@brandloomia/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { serviceContext } from '../../lib/context.js';
-import { requireDashboardHost, requireMember, requireOwner, requirePermission } from '../../plugins/guards.js';
+import { requireDashboardHost, requireMember, requireOwner, requirePermission, requireVerifiedEmail } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import * as menus from './menus-service.js';
 import * as pages from './pages-service.js';
+import * as publishing from './publish-service.js';
 import {
   CreatePageInput,
   CreateSectionInput,
@@ -90,6 +91,58 @@ export const siteRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => site.completeOnboarding(serviceContext(request), request.body),
+  );
+
+  // ─── Publishing (SITE-8, SITE-9) ───────────────────────────────────────────
+  // The only way the live site changes (SITE-BUILDER.md#draft-vs-live). Publishing needs a
+  // verified email (AUTH.md) and `site.publish`.
+
+  app.post(
+    '/site/publish',
+    {
+      preHandler: [requirePermission('site.publish'), requireVerifiedEmail],
+      schema: {
+        tags,
+        summary: 'Publish the site (SITE-9)',
+        description:
+          'Freezes the draft (pages, sections, menus, theme, published collection items, image URLs) into the live site and revalidates it. 422 BUSINESS_RULE with `details.problems` if something needs fixing first (no home page, invalid section, link to an unpublished page, missing or processing image).',
+        body: z.object({ note: z.string().trim().max(200).nullable().default(null) }),
+        response: { 200: PublishResponse, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => publishing.publishSite(serviceContext(request), app.storage, request.body.note),
+  );
+
+  app.post(
+    '/site/unpublish',
+    {
+      preHandler: [requirePermission('site.publish')],
+      schema: { tags, summary: 'Unpublish the site (SITE-9)', description: 'Visitors see a "coming soon" page. 409 if it isn’t published.', response: { 200: PublishResponse, ...errors } },
+    },
+    async (request) => publishing.unpublishSite(serviceContext(request)),
+  );
+
+  app.get(
+    '/site/preview',
+    {
+      preHandler: read,
+      schema: {
+        tags,
+        summary: 'The draft, in the live shape (SITE-8)',
+        description: 'What publishing would put live, plus unpublished pages so they can be previewed. `problems` lists what would stop a publish.',
+        response: { 200: z.object({ site: LiveSnapshot, problems: z.array(PublishProblem) }).meta({ id: 'SitePreview' }), ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => {
+      const { snapshot, problems } = await publishing.previewSite(serviceContext(request), app.storage);
+      return { site: snapshot, problems };
+    },
+  );
+
+  app.get(
+    '/site/versions',
+    { preHandler: read, schema: { tags, summary: 'Recent publishes (last 10)', response: { 200: SiteVersionList, ...errors } } },
+    async (request) => publishing.listVersions(serviceContext(request)),
   );
 
   app.get(

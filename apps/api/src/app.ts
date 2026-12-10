@@ -10,6 +10,7 @@ import { authRoutes } from './modules/auth/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { customerRoutes } from './modules/customers/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { internalSitesRoutes } from './internal/sites-routes.js';
 import { contentRoutes } from './modules/content/routes.js';
 import { mediaRoutes } from './modules/media/routes.js';
 import { siteRoutes } from './modules/site/routes.js';
@@ -99,6 +100,7 @@ export async function buildApp({
   await app.register(siteRoutes);
   await app.register(mediaRoutes);
   await app.register(contentRoutes);
+  await app.register(internalSitesRoutes);
 
   app.addHook('onClose', async () => {
     await Promise.all([disconnectPrisma(), closeQueue()]);

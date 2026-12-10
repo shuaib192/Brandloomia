@@ -14,7 +14,7 @@ interface OpenApiDoc {
 
 const internalRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
-    '/internal/sites/resolve',
+    '/internal/test-only',
     { schema: { tags: [API_TAGS.internal], response: { 200: z.object({ ok: z.boolean() }) } } },
     async () => ({ ok: true }),
   );
@@ -57,7 +57,7 @@ describe('OpenAPI docs', () => {
   });
 
   it('still serves hidden internal routes', async () => {
-    const res = await app.inject({ method: 'GET', url: '/internal/sites/resolve' });
+    const res = await app.inject({ method: 'GET', url: '/internal/test-only' });
     expect(res.json()).toEqual({ ok: true });
   });
 });

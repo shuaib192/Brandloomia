@@ -20,6 +20,7 @@ function ctx(storage: ReturnType<typeof createMemoryStorage>): JobContext {
     enqueue: vi.fn(),
     appUrl: 'http://app.brandloomia.test',
     storage,
+    revalidate: null,
     jobId: 'test',
     attempt: 1,
   };
@@ -129,5 +130,29 @@ describe('media.cleanup', () => {
     expect(left).toEqual([undoable.id, fresh.id, live.id].sort());
     for (const gone of [abandoned, failed, expired]) expect(storage.objects.has(gone.key)).toBe(false);
     for (const kept of [undoable, fresh, live]) expect(storage.objects.has(kept.key)).toBe(true);
+  });
+});
+
+describe('media.cleanup and the live site', () => {
+  it('keeps deleted files the published site or a live post still uses', async () => {
+    const storage = createMemoryStorage();
+    const t = await tenant();
+    const img = await photo(10, 10);
+    const old = { status: 'ready' as const, deletedAt: new Date(Date.now() - 8 * DAY) };
+    const onSite = await upload(storage, t, img, 'image/jpeg', old);
+    const onPost = await upload(storage, t, img, 'image/jpeg', old);
+    const unused = await upload(storage, t, img, 'image/jpeg', old);
+    const liveMedia = (id: string) => ({ [id]: { id, alt: null, url: `https://cdn.test/${id}`, width: 10, height: 10, variants: [] } });
+    await db.site.create({ data: { tenantId: t, status: 'published', liveSnapshot: { media: liveMedia(onSite.id) } } });
+    await db.post.create({
+      data: { tenantId: t, slug: 'p', title: 'P', content: {}, status: 'published', liveSlug: 'p', live: { media: liveMedia(onPost.id) } },
+    });
+
+    await mediaCleanup({}, ctx(storage));
+
+    const left = (await db.mediaAsset.findMany({ where: { tenantId: t }, select: { id: true } })).map((a) => a.id).sort();
+    expect(left).toEqual([onSite.id, onPost.id].sort());
+    expect(storage.objects.has(unused.key)).toBe(false);
+    expect(storage.objects.has(onSite.key)).toBe(true);
   });
 });

@@ -1015,6 +1015,10 @@ model Post {
   translations Json          @default("{}")
   status       ContentStatus @default(draft)
   publishedAt  DateTime?
+  // Each post publishes on its own (SITE-BUILDER.md#draft-vs-live): `live` is the post as last
+  // published (Zod: LivePost), `liveSlug` its public address. Both null when not live.
+  live         Json?
+  liveSlug     String?
   authorId     String?       @db.Uuid // User
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -1024,6 +1028,7 @@ model Post {
   category PostCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, slug])
+  @@unique([tenantId, liveSlug])
   @@index([tenantId, status, publishedAt])
 }
 

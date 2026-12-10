@@ -13,10 +13,10 @@ import { assertCategory } from './categories-service.js';
 import { assertMedia, chooseSlug, compact, iso, isoDate, json, NOT_FOUND, nextPosition, reorder, type Tx } from './helpers.js';
 
 type Row = PortfolioItem & { images: { mediaAssetId: string }[] };
-const withImages = { images: { orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }], select: { mediaAssetId: true } } };
+export const withImages = { images: { orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }], select: { mediaAssetId: true } } };
 const ORDER = [{ position: 'asc' as const }, { id: 'asc' as const }];
 
-function toResponse(p: Row): PortfolioItemResponse {
+export function toPortfolioResponse(p: Row): PortfolioItemResponse {
   return {
     id: p.id,
     title: p.title,
@@ -59,13 +59,13 @@ export async function listPortfolioItems(ctx: ServiceContext, query: { cursor?: 
     ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
   });
   const page = toPage(rows, query.limit);
-  return { items: page.items.map(toResponse), nextCursor: page.nextCursor };
+  return { items: page.items.map(toPortfolioResponse), nextCursor: page.nextCursor };
 }
 
 export async function getPortfolioItem(ctx: ServiceContext, id: string): Promise<PortfolioItemResponse> {
   const row = await ctx.db.portfolioItem.findFirst({ where: { id }, include: withImages });
   if (!row) throw NOT_FOUND();
-  return toResponse(row);
+  return toPortfolioResponse(row);
 }
 
 export async function createPortfolioItem(ctx: ServiceContext, input: CreatePortfolioItemInput): Promise<PortfolioItemResponse> {
@@ -91,7 +91,7 @@ export async function createPortfolioItem(ctx: ServiceContext, input: CreatePort
       },
     });
     await setGallery(tx, ctx.tenant.id, item.id, input.imageIds);
-    return toResponse(await tx.portfolioItem.findUniqueOrThrow({ where: { id: item.id }, include: withImages }));
+    return toPortfolioResponse(await tx.portfolioItem.findUniqueOrThrow({ where: { id: item.id }, include: withImages }));
   });
 }
 
@@ -119,7 +119,7 @@ export async function updatePortfolioItem(ctx: ServiceContext, id: string, input
       },
     });
     if (input.imageIds) await setGallery(tx, ctx.tenant.id, id, input.imageIds);
-    return toResponse(await tx.portfolioItem.findUniqueOrThrow({ where: { id }, include: withImages }));
+    return toPortfolioResponse(await tx.portfolioItem.findUniqueOrThrow({ where: { id }, include: withImages }));
   });
 }
 
@@ -134,6 +134,6 @@ export async function deletePortfolioItem(ctx: ServiceContext, id: string): Prom
 export async function reorderPortfolioItems(ctx: ServiceContext, ids: string[]): Promise<PortfolioItemResponse[]> {
   return withTenantTransaction(ctx.tenant.id, async (tx) => {
     await reorder(tx.portfolioItem, ids);
-    return (await tx.portfolioItem.findMany({ include: withImages, orderBy: ORDER })).map(toResponse);
+    return (await tx.portfolioItem.findMany({ include: withImages, orderBy: ORDER })).map(toPortfolioResponse);
   });
 }
