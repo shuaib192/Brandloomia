@@ -1,0 +1,37 @@
+import { z } from 'zod';
+
+export {
+  CategoryInput,
+  CategoryList,
+  CategoryResponse,
+  CollectionListQuery,
+  CreateFaqInput,
+  CreatePortfolioItemInput,
+  CreatePostInput,
+  CreateServiceInput,
+  CreateTeamMemberInput,
+  CreateTestimonialInput,
+  FaqList,
+  FaqResponse,
+  PortfolioItemList,
+  PortfolioItemResponse,
+  PostList,
+  PostListQuery,
+  PostResponse,
+  ReorderInput,
+  ServiceList,
+  ServiceResponse,
+  TeamMemberList,
+  TeamMemberResponse,
+  TestimonialList,
+  TestimonialResponse,
+  UpdateCategoryInput,
+  UpdateFaqInput,
+  UpdatePortfolioItemInput,
+  UpdatePostInput,
+  UpdateServiceInput,
+  UpdateTeamMemberInput,
+  UpdateTestimonialInput,
+} from '@brandloomia/shared';
+
+export const IdParams = z.object({ id: z.uuid() });

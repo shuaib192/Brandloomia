@@ -52,7 +52,7 @@ describe('OpenAPI docs', () => {
   });
 
   it('declares the public tags and hides /internal/* routes', () => {
-    expect(spec.tags.map((t) => t.name)).toEqual(['system', 'auth', 'tenants', 'staff', 'customers', 'admin', 'billing', 'site', 'media']);
+    expect(spec.tags.map((t) => t.name)).toEqual(['system', 'auth', 'tenants', 'staff', 'customers', 'admin', 'billing', 'site', 'media', 'content']);
     expect(Object.keys(spec.paths).some((p) => p.startsWith('/internal'))).toBe(false);
   });
 

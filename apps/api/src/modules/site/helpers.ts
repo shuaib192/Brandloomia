@@ -55,16 +55,21 @@ export function invalid(error: z.ZodError, prefix: string, message = 'Some field
   return new AppError('VALIDATION_FAILED', message, { fieldErrors });
 }
 
-/** A page slug from a title: "Our Story!" → "our-story". */
-export function slugify(title: string): string {
-  const slug = title
+/** URL-safe words from a title: "Our Story!" → "our-story" ("" if nothing is left). */
+export function slugBase(title: string, maxLength = 50): string {
+  return title
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '') // drop accents: "Café" → "cafe"
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 50)
+    .slice(0, maxLength)
     .replace(/-+$/, '');
+}
+
+/** A page slug from a title; reserved paths and empty results become "page". */
+export function slugify(title: string): string {
+  const slug = slugBase(title);
   return !slug || RESERVED_PAGE_SLUGS.has(slug) ? 'page' : slug;
 }
 

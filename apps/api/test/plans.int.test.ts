@@ -118,7 +118,8 @@ describe('admin plans (ADM-2) and public plans', () => {
 
     const edited = await c.patch(`/admin/plans/${plan.id}`, { isActive: false, limits: { pages: 5 } });
     expect(edited.statusCode).toBe(200);
-    expect(edited.json<AdminPlan>()).toMatchObject({ isActive: false, limits: { pages: 5, products: 0 } });
+    // Fields not sent keep their values (sortOrder was -100; .partial() used to reset it to 0).
+    expect(edited.json<AdminPlan>()).toMatchObject({ isActive: false, sortOrder: -100, isPublic: true, limits: { pages: 5, products: 0 } });
     expect((await client(app).get('/billing/plans')).json<{ items: PublicPlan[] }>().items.map((p) => p.key)).not.toContain(pub);
 
     const audit = await getPrisma().auditLog.findMany({ where: { targetId: plan.id }, orderBy: { createdAt: 'asc' } });

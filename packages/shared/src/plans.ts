@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { CurrencyCode } from './money.js';
+import { patchShape } from './patch.js';
 
 // Plan features and limits, stored as JSONB on Plan and validated here before every write.
 // docs/architecture/PLANS-AND-GATING.md#plan-shape. Adding a feature or limit: add it here with
@@ -121,7 +123,7 @@ export const CreatePlanInput = z
     name: z.string().trim().min(1).max(60),
     description: z.string().trim().max(500).nullable().default(null),
     priceMinor: z.number().int().min(0),
-    currency: z.string().regex(/^[A-Z]{3}$/),
+    currency: CurrencyCode,
     term: z.enum(['monthly', 'yearly']),
     trialDays: z.number().int().min(0).max(365).default(0),
     features: PlanFeatures,
@@ -135,7 +137,8 @@ export const CreatePlanInput = z
 export type CreatePlanInput = z.infer<typeof CreatePlanInput>;
 
 // The key is permanent: memberships and code (the `free` fallback) refer to it.
-export const UpdatePlanInput = CreatePlanInput.omit({ key: true }).partial().meta({ id: 'UpdatePlanInput' });
+// patchOf, not .partial(): .partial() would re-apply the defaults and reset unsent fields.
+export const UpdatePlanInput = z.object(patchShape(CreatePlanInput.omit({ key: true }).shape)).meta({ id: 'UpdatePlanInput' });
 export type UpdatePlanInput = z.infer<typeof UpdatePlanInput>;
 
 export const AssignMembershipInput = z

@@ -124,20 +124,50 @@ Dashboard host (`apps/api/src/modules/site`). Any team member can read; changes 
 | `PATCH /sections/:sectionId`, `DELETE /sections/:sectionId` | `data` replaces the content; `visible` shows/hides. |
 | `GET /menus`, `PUT /menus/:key` | `header` / `footer`. |
 
+## Content collections API (implemented, BLOG-1..3)
+
+Dashboard host (`apps/api/src/modules/content`). Any team member can read; changes need `content.manage` (owners always pass). Writing posts and post categories also needs the plan's `blog` feature (403 `PLAN_FEATURE_UNAVAILABLE`). Reading never does, so content survives a downgrade. Portfolio, services, testimonials, team and FAQs aren't feature-gated.
+
+Each collection has the same six routes: `GET /<c>?cursor&limit`, `POST /<c>`, `PUT /<c>/order` (`{ ids }`: every item once), `GET /<c>/:id`, `PATCH /<c>/:id`, `DELETE /<c>/:id`.
+
+| Collection | Notes |
+|---|---|
+| `/post-categories`, `/portfolio-categories` | Separate tables. List returns all (no paging). Deleting one leaves its items uncategorised. |
+| `/posts` | Newest first (no `/order`). Filters `?status=draft\|published\|archived&categoryId=`. `publishedAt` is set on first publish and kept after that. `authorId` is the user who created it. **Hard-deleted**: DATA-MODEL keeps soft delete to tenants, products and orders, so `Post.deletedAt` is unused. |
+| `/portfolio-items` | `imageIds` is the gallery in order (`PortfolioImage` rows, max 30); sending it replaces the gallery. |
+| `/services` | Optional "from" price: `priceMinor` and `currency` are set together or both null. This is re-checked after a partial update. |
+| `/testimonials`, `/team-members`, `/faqs` | `rating` is 1–5. Team `socials` take https links only. FAQ `answer` is rich text. |
+
+Rules shared by all collections:
+- **Slugs** (posts, portfolio, services, categories) default to one made from the title (accents stripped, `-2`, `-3`… until free). Asking for a taken slug returns 409.
+- **References:** media ids must be live, non-failed assets of this tenant, and `categoryId` must be one of this tenant's categories of the right kind (400 otherwise).
+- **PATCH** changes only the fields sent. Update schemas are built with `patchOf()` (`packages/shared/src/patch.ts`), because Zod's `.partial()` keeps `.default()`s and would reset unsent fields.
+- **Rich text** uses the same allow-list as sections (see Rich text above).
+- Nothing here changes the live site. Portfolio, services, testimonials, team and FAQs (with `isPublished: true`) go live on the next site publish; each post goes live through its own publish (see Draft vs live). The publish endpoints come with the publishing step.
+
 ---
 
 ## Draft vs live
 
-- Editing changes the **draft** (the `Page`/`Section` rows).
+**Rule (decided 2026-12-10): the live site changes only after a successful publish.** Creating, editing, saving a draft or reordering never changes what visitors see and never triggers a revalidation.
+
+- Editing changes the **draft** (the `Page`/`Section` rows and the content collection rows).
 - **Preview** renders the draft at `app.brandloomia.com/preview/<siteId>/<pageSlug>` (authenticated, `noindex`).
 - **Publish**:
   1. Validate every section against its schema.
-  2. Build `liveSnapshot` = `{ templateKey, theme, menus, pages: [{ slug, seo, sections: [...visible only] }] }`.
+  2. Build `liveSnapshot` = `{ templateKey, theme, menus, pages: [{ slug, seo, sections: [...visible only] }], content: { portfolio, portfolioCategories, services, testimonials, team, faqs } }`. `content` holds only `isPublished` items, in order, with their media resolved.
   3. Save to `Site.liveSnapshot`, set `publishedAt`; also write a `SiteVersion` row (keeps last 10 for rollback — v1.1).
   4. Enqueue `site.revalidate` → `revalidateTag('tenant:<id>')`.
 - **Unpublish** sets `Site.status = unpublished`; public hosts show a neutral "coming soon" page.
 
-Content that changes often and is **not** part of the snapshot (products, blog posts) is read live and cached with its own tags.
+**Blog posts publish one at a time** (decided 2026-12-10), not with the site:
+- A post's Publish action copies its draft into the post's own live copy (title, slug, excerpt, content, cover, SEO, category) and revalidates only that post and the post list.
+- Edits to a live post stay in draft until that post is published again. Unpublishing or archiving removes the live copy.
+- `publishedAt` is set on the first publish and kept after that.
+- Post categories and their order go live with the site publish. Post pages are still served only while the site itself is published.
+- This needs a live-copy column on `Post` (a migration in the publishing step). `status` alone is not enough, because a live post can have unpublished edits.
+
+Products are **not** in the snapshot: price and stock must be current, so they're read live (commerce step).
 
 ---
 
@@ -146,9 +176,9 @@ Content that changes often and is **not** part of the snapshot (products, blog p
 | Event | Revalidate |
 |---|---|
 | Site published | `tenant:<id>` (all pages) |
-| Blog post saved | `tenant:<id>:posts`, `tenant:<id>:post:<postId>` |
+| Blog post published, unpublished or archived (not saved) | `tenant:<id>:posts`, `tenant:<id>:post:<postId>` |
 | Product saved / stock change | `tenant:<id>:products`, `tenant:<id>:product:<productId>` |
-| Theme or domain change | `tenant:<id>` |
+| Domain change | `tenant:<id>` (theme changes are draft edits and go live with the site publish) |
 
 Cart, customer account and checkout pages are **dynamic** (never cached).
 

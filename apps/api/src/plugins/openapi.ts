@@ -17,6 +17,7 @@ export const API_TAGS = {
   billing: 'billing',
   site: 'site',
   media: 'media',
+  content: 'content',
   internal: 'internal',
 } as const;
 
@@ -30,6 +31,7 @@ const PUBLIC_TAGS = [
   { name: API_TAGS.billing, description: 'Plans, memberships, invoices and checkout' },
   { name: API_TAGS.site, description: 'Site builder: site, theme, pages, sections, menus, onboarding' },
   { name: API_TAGS.media, description: 'Media library and direct-to-storage uploads' },
+  { name: API_TAGS.content, description: 'Content collections: blog, portfolio, services, testimonials, team, FAQs' },
 ];
 
 const INTERNAL_PREFIX = '/internal';

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   collectReferences,
   Link,
@@ -104,5 +105,18 @@ describe('jobId (BullMQ custom ids)', () => {
   it('never contains a colon', async () => {
     const { jobId } = await import('./jobs.js');
     expect(jobId('membership', 'a:b', 'x@y.co')).toBe('membership_a-b_x@y.co');
+  });
+});
+
+describe('patchOf / patchShape', () => {
+  it("doesn't re-apply create defaults to a PATCH body", async () => {
+    const { patchOf } = await import('./patch.js');
+    const { UpdatePlanInput } = await import('./plans.js');
+    const { UpdatePostInput } = await import('./content.js');
+    const create = z.object({ a: z.string(), b: z.boolean().default(true), c: z.string().nullable().default(null) });
+    expect(patchOf(create).parse({ a: 'x' })).toEqual({ a: 'x' });
+    expect(patchOf(create).safeParse({}).success).toBe(false);
+    expect(UpdatePlanInput.parse({ name: 'Pro' })).toEqual({ name: 'Pro' });
+    expect(UpdatePostInput.parse({ title: 'T' })).toEqual({ title: 'T' });
   });
 });
