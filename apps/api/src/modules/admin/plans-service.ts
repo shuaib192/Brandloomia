@@ -4,10 +4,11 @@
 // Plan and Tenant are platform tables; Membership is tenant-owned, so it's written inside
 // withTenantTransaction (RLS) after the tenant is looked up.
 import { getPrisma, withTenantTransaction, type Plan } from '@brandloomia/db';
-import type { AdminPlan, AssignMembershipInput, CreatePlanInput, MembershipSummary, UpdatePlanInput } from '@brandloomia/shared';
+import { addTerm, TRIAL_PLAN_SETTING, type AdminPlan, type AssignMembershipInput, type CreatePlanInput, type MembershipSummary, type SetTrialPlanInput, type TrialPlanResponse, type UpdatePlanInput } from '@brandloomia/shared';
 import { writeAuditLog } from '../../lib/audit.js';
 import { invalidateEntitlement } from '../../lib/entitlement.js';
 import { AppError } from '../../lib/errors.js';
+import { trialPlan } from '../../lib/trial.js';
 import { toPublicPlan } from '../billing/service.js';
 import type { AdminActor } from './service.js';
 
@@ -134,9 +135,39 @@ export async function assignMembership(actor: AdminActor, tenantId: string, inpu
   };
 }
 
-function addTerm(from: Date, term: Plan['term']): Date {
-  const d = new Date(from);
-  if (term === 'yearly') d.setUTCFullYear(d.getUTCFullYear() + 1);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
-  return d;
+/** Which plan new businesses trial (PLANS-AND-GATING.md#trials). */
+export async function getTrialPlan(): Promise<TrialPlanResponse> {
+  const plan = await trialPlan(getPrisma());
+  return { planKey: plan?.key ?? null, planName: plan?.name ?? null, trialDays: plan?.trialDays ?? null };
+}
+
+/**
+ * Sets (or with null, turns off) the trial plan. It must be active with `trialDays` > 0.
+ * Only new businesses are affected; running trials keep their plan and end date.
+ */
+export async function setTrialPlan(actor: AdminActor, input: SetTrialPlanInput): Promise<TrialPlanResponse> {
+  const prisma = getPrisma();
+  if (input.planKey !== null) {
+    const plan = await prisma.plan.findUnique({ where: { key: input.planKey } });
+    if (!plan || !plan.isActive || plan.trialDays <= 0) {
+      throw new AppError('VALIDATION_FAILED', 'Pick an active plan with trial days', {
+        fieldErrors: { planKey: ['Pick an active plan with trial days set'] },
+      });
+    }
+  }
+  await prisma.$transaction(async (tx) => {
+    if (input.planKey === null) await tx.platformSetting.deleteMany({ where: { key: TRIAL_PLAN_SETTING } });
+    else {
+      await tx.platformSetting.upsert({
+        where: { key: TRIAL_PLAN_SETTING },
+        create: { key: TRIAL_PLAN_SETTING, value: { planKey: input.planKey }, updatedById: actor.adminId },
+        update: { value: { planKey: input.planKey }, updatedById: actor.adminId },
+      });
+    }
+    await writeAuditLog(
+      { action: 'admin.trial_plan.updated', actorType: 'admin', actorId: actor.adminId, targetType: 'platform_setting', targetId: TRIAL_PLAN_SETTING, metadata: { planKey: input.planKey }, ip: actor.ip },
+      tx,
+    );
+  });
+  return getTrialPlan();
 }

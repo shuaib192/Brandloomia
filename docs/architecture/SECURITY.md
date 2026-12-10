@@ -29,7 +29,7 @@ The biggest risks for a multi-tenant builder, in order:
 - SVG uploads sanitized; other files type-checked by magic bytes.
 - Analytics = **IDs only** (GA4, Pixel), not script snippets.
 - Content Security Policy on tenant sites allowing only our domains + GA/Meta domains.
-- Abuse handling: admin can suspend a tenant instantly (site shows neutral page). Add a "Report this site" link in the footer of free-plan sites.
+- Abuse handling: admin can suspend a tenant instantly (site shows neutral page). Add a "Report this site" link in the footer of sites on a trial.
 - Watch for phishing: flag new tenants whose name/slug contains bank or brand names (simple word list in admin).
 
 ### Accounts & sessions

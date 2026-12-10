@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { CurrencyCode } from './money.js';
+import { patchShape } from './patch.js';
 
 // Plan features and limits, stored as JSONB on Plan and validated here before every write.
 // docs/architecture/PLANS-AND-GATING.md#plan-shape. Adding a feature or limit: add it here with
@@ -21,6 +23,7 @@ export const PlanFeatures = z
   .meta({ id: 'PlanFeatures' });
 export type PlanFeatures = z.infer<typeof PlanFeatures>;
 export type FeatureKey = keyof PlanFeatures;
+export const FeatureKey = z.enum(Object.keys(PlanFeatures.shape) as [FeatureKey, ...FeatureKey[]]);
 export const FEATURE_KEYS = Object.keys(PlanFeatures.shape) as FeatureKey[];
 
 /** null = unlimited. */
@@ -58,7 +61,7 @@ export type CountedLimit = (typeof COUNTED_LIMITS)[number];
 export const MembershipStatus = z.enum(['trialing', 'active', 'past_due', 'expired', 'cancelled']);
 export type MembershipStatus = z.infer<typeof MembershipStatus>;
 
-const PlanKey = z
+export const PlanKey = z
   .string()
   .regex(/^[a-z][a-z0-9-]{1,39}$/, 'Lowercase letters, numbers and hyphens');
 
@@ -67,8 +70,8 @@ export const Entitlement = z
   .object({
     planKey: z.string().nullable(),
     planName: z.string().nullable(),
-    /** `none` = no current membership and no `free` plan: everything off. */
-    status: z.enum(['trialing', 'active', 'past_due', 'free', 'none']),
+    /** `none` = no current membership (trial over and not paid): everything off. */
+    status: z.enum(['trialing', 'active', 'past_due', 'none']),
     expiresAt: z.iso.datetime().nullable(),
     features: PlanFeatures,
     limits: PlanLimits,
@@ -120,7 +123,7 @@ export const CreatePlanInput = z
     name: z.string().trim().min(1).max(60),
     description: z.string().trim().max(500).nullable().default(null),
     priceMinor: z.number().int().min(0),
-    currency: z.string().regex(/^[A-Z]{3}$/),
+    currency: CurrencyCode,
     term: z.enum(['monthly', 'yearly']),
     trialDays: z.number().int().min(0).max(365).default(0),
     features: PlanFeatures,
@@ -133,8 +136,9 @@ export const CreatePlanInput = z
   .meta({ id: 'CreatePlanInput' });
 export type CreatePlanInput = z.infer<typeof CreatePlanInput>;
 
-// The key is permanent: memberships and code (the `free` fallback) refer to it.
-export const UpdatePlanInput = CreatePlanInput.omit({ key: true }).partial().meta({ id: 'UpdatePlanInput' });
+// The key is permanent: memberships and the trial-plan setting refer to it.
+// patchOf, not .partial(): .partial() would re-apply the defaults and reset unsent fields.
+export const UpdatePlanInput = z.object(patchShape(CreatePlanInput.omit({ key: true }).shape)).meta({ id: 'UpdatePlanInput' });
 export type UpdatePlanInput = z.infer<typeof UpdatePlanInput>;
 
 export const AssignMembershipInput = z
@@ -160,8 +164,19 @@ export const MembershipSummary = z
   .meta({ id: 'MembershipSummary' });
 export type MembershipSummary = z.infer<typeof MembershipSummary>;
 
-/** Key of the plan a tenant falls back to with no current membership, if it exists. */
-export const FALLBACK_PLAN_KEY = 'free';
+/**
+ * Trials, not a free plan (decided 2026-12-10, PLANS-AND-GATING.md#trials): every new business
+ * gets a trial of the plan this platform setting names, for that plan's `trialDays`. With no
+ * current membership a tenant has no plan at all (status `none`).
+ */
+export const TRIAL_PLAN_SETTING = 'billing.trialPlanKey';
+
+export const TrialPlanResponse = z
+  .object({ planKey: z.string().nullable(), planName: z.string().nullable(), trialDays: z.number().int().nullable() })
+  .meta({ id: 'TrialPlan' });
+export type TrialPlanResponse = z.infer<typeof TrialPlanResponse>;
+export const SetTrialPlanInput = z.object({ planKey: PlanKey.nullable() }).meta({ id: 'SetTrialPlanInput', description: 'null turns trials off.' });
+export type SetTrialPlanInput = z.infer<typeof SetTrialPlanInput>;
 
 /**
  * A lapsed paid term stays `past_due` (features kept) for this long before it expires. Trials

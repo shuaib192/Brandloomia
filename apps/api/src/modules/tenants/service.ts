@@ -3,6 +3,7 @@ import { RESERVED_SLUGS, TenantSlug, type CreateTenantInput, type SlugAvailabili
 import { writeAuditLog } from '../../lib/audit.js';
 import { AppError } from '../../lib/errors.js';
 import { normalizeHost } from '../../lib/hosts.js';
+import { startTrial } from '../../lib/trial.js';
 
 export async function checkSlugAvailability(raw: string): Promise<SlugAvailability> {
   const slug = raw.trim().toLowerCase();
@@ -47,6 +48,8 @@ export async function createTenantForOwner(
 
   await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenant.id}, TRUE)`;
   await tx.site.create({ data: { tenantId: tenant.id } });
+  // No free plan: every new business starts on a trial (lib/trial.ts).
+  const trial = await startTrial(tx, tenant.id);
 
   await writeAuditLog(
     {
@@ -56,7 +59,7 @@ export async function createTenantForOwner(
       tenantId: tenant.id,
       targetType: 'Tenant',
       targetId: tenant.id,
-      metadata: { slug: tenant.slug },
+      metadata: { slug: tenant.slug, trialPlanKey: trial?.planKey ?? null },
       ...(owner.ip ? { ip: owner.ip } : {}),
     },
     tx,

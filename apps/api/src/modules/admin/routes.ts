@@ -1,4 +1,4 @@
-import { ErrorResponse } from '@brandloomia/shared';
+import { ErrorResponse, SetTrialPlanInput, TrialPlanResponse } from '@brandloomia/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { requireAdmin, requireAdminHost } from '../../plugins/guards.js';
@@ -197,7 +197,7 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         summary: 'Create a plan (ADM-2)',
-        description: 'The key is permanent. A plan keyed `free` is what tenants without a current membership fall back to.',
+        description: 'The key is permanent. There is no free plan: new businesses trial the plan set with PUT /admin/trial-plan.',
         body: CreatePlanInput,
         response: { 201: AdminPlan, ...errors },
       },
@@ -219,6 +219,27 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => plans.updatePlan(actor(request), request.params.planId, request.body),
+  );
+
+  app.get(
+    '/admin/trial-plan',
+    { preHandler: [requireAdmin], schema: { tags, summary: 'The plan new businesses trial', response: { 200: TrialPlanResponse, ...errors } } },
+    async () => plans.getTrialPlan(),
+  );
+
+  app.put(
+    '/admin/trial-plan',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Set the plan new businesses trial',
+        description: 'An active plan with `trialDays` > 0; the trial lasts that many days. `null` turns trials off. Running trials are unchanged. Audited.',
+        body: SetTrialPlanInput,
+        response: { 200: TrialPlanResponse, ...errors },
+      },
+    },
+    async (request) => plans.setTrialPlan(actor(request), request.body),
   );
 
   app.post(

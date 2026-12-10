@@ -44,7 +44,7 @@ Every tool we use, what it's for and why. Items marked **Proposed** are recommen
 | Rate limiting | `@fastify/rate-limit` (in-memory while single server; Redis store when scaling out) | Proposed |
 | Email sending | `nodemailer` over SMTP from the worker (Mailpit locally; production provider per D-4) + React Email for templates | Decided (transport); provider Open |
 | PDF invoices | `@react-pdf/renderer` or Playwright HTML→PDF in worker | Proposed |
-| Image processing | sharp (in worker) | Proposed |
+| Image processing | sharp (in worker) | Decided |
 | Encryption of secrets | AES-256-GCM via Node `crypto`, key from env | Proposed |
 | Logging | pino (JSON logs) | Decided |
 | Route schemas | `fastify-type-provider-zod` — Zod schemas validate requests, serialize responses and feed OpenAPI | Decided |
@@ -61,7 +61,7 @@ Jobs run on **BullMQ backed by Redis** (decided 2026-12-09, replacing the earlie
 | `membership.expiry-sweep` | Daily cron 02:00 WAT |
 | `membership.reminders` | Daily cron 09:00 WAT |
 | `media.process-image` | After upload confirmed |
-| `site.revalidate` | After publish |
+| `site.revalidate` | After a site publish/unpublish, or a post publish/unpublish/archive/delete. Never after a plain edit |
 | `tenant.hard-delete` | 30 days after soft delete |
 | `domain.recheck` | Hourly for pending custom domains |
 
@@ -77,9 +77,9 @@ Rules:
 | Need | Choice | Status | Decision ref |
 |---|---|---|---|
 | DNS | Cloudflare (needed for wildcard TLS via DNS challenge) | Proposed | [DOMAINS-AND-TLS.md](./DOMAINS-AND-TLS.md) |
-| Object storage | Cloudflare R2 (S3-compatible) | Proposed | D-5 |
+| Object storage | Cloudflare R2 for the demo, switchable to Amazon S3 (`@aws-sdk/client-s3`, one S3-API client) | Decided | D-5 |
 | Email | Transactional provider | Open | D-4 |
-| Payments | Paystack primary | Open | D-1 |
+| Payments | Paystack primary | Decided | D-1 |
 | Uptime | UptimeRobot / Better Stack (free tier) | Proposed | — |
 | CI/CD | GitHub Actions → build images → deploy over SSH | Proposed | [DEPLOYMENT.md](../operations/DEPLOYMENT.md) |
 | Container registry | GitHub Container Registry (ghcr.io) | Proposed | — |

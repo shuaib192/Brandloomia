@@ -5,7 +5,7 @@
 // idempotent: transitions are conditional updates, and emails are deduped by jobId.
 // The api caches entitlements for 60 s, so a transition takes effect within a minute.
 import { getPrismaAdmin } from '@brandloomia/db/admin';
-import { MEMBERSHIP_REMINDER_DAYS, PAST_DUE_GRACE_MS } from '@brandloomia/shared';
+import { jobId, MEMBERSHIP_REMINDER_DAYS, PAST_DUE_GRACE_MS } from '@brandloomia/shared';
 import type { JobContext, JobHandler } from './types.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -53,7 +53,7 @@ async function emailOwners(
     await ctx.enqueue(
       'email.send',
       { to, subject, text: `${body}\n\nManage your plan: ${ctx.appUrl}/billing\n`, tenantId: m.tenantId },
-      { jobId: `${dedupeKey}:${to}` },
+      { jobId: jobId(dedupeKey, to) },
     );
   }
 }
@@ -118,7 +118,7 @@ export const membershipExpirySweep: JobHandler<'membership.expiry-sweep'> = asyn
         await emailOwners(
           ctx,
           m,
-          `membership:${m.id}:past_due`,
+          jobId('membership', m.id, 'past_due'),
           `Your ${m.plan.name} plan has expired`,
           `The ${m.plan.name} plan for ${m.tenant.name} expired. Renew within 3 days to keep its features.`,
         );
@@ -126,7 +126,7 @@ export const membershipExpirySweep: JobHandler<'membership.expiry-sweep'> = asyn
         await emailOwners(
           ctx,
           m,
-          `membership:${m.id}:expired`,
+          jobId('membership', m.id, 'expired'),
           m.status === 'trialing' ? 'Your free trial has ended' : `Your ${m.plan.name} plan has ended`,
           `${m.tenant.name} is no longer on the ${m.plan.name} plan. Your content is safe; choose a plan to turn its features back on.`,
         );
@@ -165,7 +165,7 @@ export const membershipReminders: JobHandler<'membership.reminders'> = async (_p
       await emailOwners(
         ctx,
         m,
-        `membership:${m.id}:reminder-${days}d`,
+        jobId('membership', m.id, `reminder-${days}d`),
         `Your ${what} ends ${when}`,
         `The ${what} for ${m.tenant.name} ends ${when} (${m.expiresAt.toUTCString()}).`,
       );

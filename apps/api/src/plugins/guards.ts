@@ -2,7 +2,7 @@
 //   app.patch('/sections/:id', { preHandler: [requirePermission('site.edit')] }, handler)
 import type { FeatureKey, StaffPermission } from '@brandloomia/shared';
 import type { FastifyRequest } from 'fastify';
-import { upgradeForFeature } from '../lib/entitlement.js';
+import { assertFeature } from '../lib/entitlement.js';
 import { AppError } from '../lib/errors.js';
 
 export { STAFF_PERMISSIONS, type StaffPermission } from '@brandloomia/shared';
@@ -91,6 +91,17 @@ export function requirePermission(permission: StaffPermission) {
   };
 }
 
+/** Passes with any one of `permissions` (e.g. media, used by the site editor, content and products). */
+export function requireAnyPermission(...permissions: StaffPermission[]) {
+  return async function checkAnyPermission(request: FastifyRequest): Promise<void> {
+    await requireMember(request);
+    const m = request.membership!;
+    if (m.role !== 'owner' && !permissions.some((p) => m.permissions.includes(p))) {
+      throw new AppError('FORBIDDEN', 'You do not have permission to do this');
+    }
+  };
+}
+
 /**
  * PLANS-AND-GATING.md: 403 PLAN_FEATURE_UNAVAILABLE when the tenant's plan lacks `feature`.
  * Put it after requireTenant/requireMember/requireTenantSite (it needs `request.entitlement`).
@@ -98,11 +109,6 @@ export function requirePermission(permission: StaffPermission) {
 export function requireFeature(feature: FeatureKey) {
   return async (request: FastifyRequest): Promise<void> => {
     if (!request.tenant || !request.entitlement) throw new AppError('NOT_FOUND', 'Not found');
-    if (request.entitlement.features[feature]) return;
-    const upgradeTo = await upgradeForFeature(feature);
-    throw new AppError('PLAN_FEATURE_UNAVAILABLE', 'Your plan does not include this feature.', {
-      feature,
-      ...(upgradeTo ? { upgradeTo } : {}),
-    });
+    await assertFeature(request.entitlement, feature);
   };
 }

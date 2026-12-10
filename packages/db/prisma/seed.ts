@@ -8,26 +8,25 @@ const db = getPrismaAdmin();
 
 const DEMO_TENANTS = [
   { slug: 'demo-shop', name: 'Demo Shop', templateKey: 'storefront', owner: 'owner@demo-shop.test' },
-  { slug: 'demo-agency', name: 'Demo Agency', templateKey: 'classic-business', owner: 'owner@demo-agency.test' },
+  { slug: 'demo-agency', name: 'Demo Agency', templateKey: 'classic', owner: 'owner@demo-agency.test' },
 ];
 
 // PLACEHOLDER plans from the OPEN-DECISIONS.md D-3 draft table. Prices, the features the draft
 // doesn't mention (ecommerce, blog, analytics) and commissionBps are made up until D-3 is
 // decided. Upserted by key with `update: {}`, so re-seeding never overwrites admin edits.
-// `free` is the fallback for tenants without a current membership (PLANS-AND-GATING.md).
+// No free plan (decided 2026-12-10): new businesses get a 30-day trial of the plan named by the
+// `billing.trialPlanKey` setting, Business here (PLANS-AND-GATING.md#trials).
+const TRIAL_PLAN_KEY = 'business';
+// = TRIAL_PLAN_SETTING in packages/shared/src/plans.ts (the seed runs without the shared build).
+const TRIAL_PLAN_SETTING = 'billing.trialPlanKey';
 const PLANS = [
-  {
-    key: 'free', name: 'Free', priceMinor: 0, trialDays: 14, sortOrder: 0,
-    features: { ecommerce: true, blog: true, customDomain: false, removeBranding: false, staff: false, analytics: false },
-    limits: { pages: 3, products: 5, categories: 3, subcategories: 3, ordersPerMonth: 20, storageMb: 100, staffSeats: 0, vcards: 0, maxVideoMb: 0 },
-  },
   {
     key: 'starter', name: 'Starter', priceMinor: 5_000_00, trialDays: 0, sortOrder: 1,
     features: { ecommerce: true, blog: true, customDomain: false, removeBranding: false, staff: false, analytics: true },
     limits: { pages: 10, products: 50, categories: 10, subcategories: 20, ordersPerMonth: 200, storageMb: 1024, staffSeats: 0, vcards: 0, maxVideoMb: 0 },
   },
   {
-    key: 'business', name: 'Business', priceMinor: 15_000_00, trialDays: 0, sortOrder: 2,
+    key: 'business', name: 'Business', priceMinor: 15_000_00, trialDays: 30, sortOrder: 2,
     features: { ecommerce: true, blog: true, customDomain: true, removeBranding: true, staff: true, analytics: true },
     limits: { pages: 30, products: 500, categories: 50, subcategories: 100, ordersPerMonth: 2000, storageMb: 5120, staffSeats: 2, vcards: 0, maxVideoMb: 0 },
   },
@@ -47,6 +46,18 @@ try {
     });
   }
   process.stdout.write(`seeded plans: ${PLANS.map((p) => p.key).join(', ')} (placeholders until D-3)
+`);
+
+  // Older dev databases have the retired `free` fallback plan: keep the row (memberships may
+  // point at it) but take it off sale. The trial plan is only set if no admin chose one.
+  await db.plan.updateMany({ where: { key: 'free' }, data: { isActive: false, isPublic: false } });
+  await db.plan.updateMany({ where: { key: TRIAL_PLAN_KEY, trialDays: 0 }, data: { trialDays: 30 } });
+  await db.platformSetting.upsert({
+    where: { key: TRIAL_PLAN_SETTING },
+    update: {},
+    create: { key: TRIAL_PLAN_SETTING, value: { planKey: TRIAL_PLAN_KEY } },
+  });
+  process.stdout.write(`trial plan: ${TRIAL_PLAN_KEY}
 `);
 
   for (const t of DEMO_TENANTS) {
@@ -76,6 +87,14 @@ try {
       update: {},
       create: { tenantId: tenant.id, userId: owner.id, role: 'owner' },
     });
+    // Demo tenants start on the trial, like a real signup.
+    const trialPlan = await db.plan.findUniqueOrThrow({ where: { key: TRIAL_PLAN_KEY } });
+    if ((await db.membership.count({ where: { tenantId: tenant.id } })) === 0) {
+      const now = new Date();
+      await db.membership.create({
+        data: { tenantId: tenant.id, planId: trialPlan.id, status: 'trialing', source: 'trial', startsAt: now, expiresAt: new Date(now.getTime() + trialPlan.trialDays * 86_400_000) },
+      });
+    }
     process.stdout.write(`seeded ${t.slug} → http://${host}  (owner ${t.owner}, no password until auth lands)\n`);
   }
 } finally {

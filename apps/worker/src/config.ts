@@ -1,3 +1,4 @@
+import { StorageEnv } from '@brandloomia/shared';
 import { z } from 'zod';
 
 const Env = z
@@ -18,11 +19,15 @@ const Env = z
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     SMTP_SECURE: z.stringbool().default(false),
+    // site.revalidate (SITE-BUILDER.md#publishing-and-caching): web's revalidate endpoint and
+    // the shared secret it checks. Unset: revalidation is skipped (local dev without web).
+    WEB_REVALIDATE_URL: z.url().optional(),
+    REVALIDATE_SECRET: z.string().min(32).optional(),
     SENTRY_DSN: z.url().optional(),
     RELEASE: z.string().optional(),
   });
 
-export type Env = z.infer<typeof Env>;
+export type Env = z.infer<typeof Env> & StorageEnv;
 
 export function appUrlOf(env: Env): string {
   const scheme = env.NODE_ENV === 'production' ? 'https' : 'http';
@@ -31,8 +36,10 @@ export function appUrlOf(env: Env): string {
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const result = Env.safeParse(source);
-  if (!result.success) {
-    throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
+  const storage = StorageEnv.safeParse(source);
+  if (!result.success || !storage.success) {
+    const errors = [result.error, storage.error].filter((e) => e !== undefined).map((e) => z.prettifyError(e));
+    throw new Error(`Invalid environment:\n${errors.join('\n')}`);
   }
-  return result.data;
+  return { ...result.data, ...storage.data };
 }

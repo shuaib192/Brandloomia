@@ -56,6 +56,8 @@ Platform tables that carry a `tenantId` (`Domain`, `TenantMember`, `StaffInvitat
 | Site | `Site`, `Page`, `Section`, `Menu`, `MenuItem`, `MediaAsset`, `ContactMessage` | v1 |
 | | `SiteVersion` | v1.1 |
 | Content | `Post`, `PostCategory`, `PortfolioItem`, `PortfolioCategory`, `PortfolioImage`, `Service`, `Testimonial`, `TeamMember`, `Faq` | v1 |
+
+`Post.live` / `Post.liveSlug` hold the post as last published (each post publishes on its own, SITE-BUILDER.md#draft-vs-live). They're set and cleared together (CHECK) and `liveSlug` is unique per tenant. The other collections go live inside `Site.liveSnapshot`.
 | Shop | `Category`, `Product`, `ProductImage`, `Variant`, `Customer`, `CustomerSession`, `CustomerToken`, `CustomerAddress`, `Cart`, `CartItem`, `Order`, `OrderItem`, `OrderEvent`, `ShippingZone`, `ShippingMethod` | v1 |
 | | `Coupon`, `CouponRedemption`, `Review`, `WishlistItem` | v1.1 |
 | Analytics | `PageViewDaily` (aggregated counts per path per day) | v1 |
@@ -241,7 +243,7 @@ enum PlanTerm { monthly yearly }
 ## Seed data
 
 `packages/db/prisma/seed.ts` creates:
-- the plans `free`, `starter`, `business`, `pro` from the [OPEN-DECISIONS.md D-3](../product/OPEN-DECISIONS.md#d-3--plan-tiers-prices-and-limits) draft (placeholders until decided; prices and unlisted features are made up). Upserted by key without overwriting, so admin edits survive a re-seed,
+- the plans `starter`, `business` (also the 30-day trial plan; no free plan), `pro` from the [OPEN-DECISIONS.md D-3](../product/OPEN-DECISIONS.md#d-3--plan-tiers-prices-and-limits) draft (placeholders until decided; prices and unlisted features are made up). Upserted by key without overwriting, so admin edits survive a re-seed,
 - two demo tenants (`demo-shop`, `demo-agency`) with content — used by the isolation tests.
 
 The first admin user is created with `pnpm --filter @brandloomia/api admin:create` (env vars; see LOCAL-SETUP.md), not by the seed.

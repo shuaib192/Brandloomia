@@ -4,11 +4,18 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { SessionCookieOptions } from './auth/sessions.js';
 import { closeQueue } from './lib/queue.js';
+import type { ObjectStorage } from './lib/storage.js';
+import type { PaymentGateway } from './payments/gateway.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { customerRoutes } from './modules/customers/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { internalSitesRoutes } from './internal/sites-routes.js';
+import { contentRoutes } from './modules/content/routes.js';
+import { webhookRoutes } from './modules/webhooks/routes.js';
+import { mediaRoutes } from './modules/media/routes.js';
+import { siteRoutes } from './modules/site/routes.js';
 import { staffRoutes } from './modules/staff/routes.js';
 import { tenantRoutes } from './modules/tenants/routes.js';
 import { csrfProtection } from './plugins/csrf.js';
@@ -22,6 +29,10 @@ declare module 'fastify' {
     /** Cookie options for createSession/destroySession (AUTH.md#sessions). */
     sessionCookie: SessionCookieOptions;
     appConfig: { rootDomain: string; appUrl: string };
+    /** Object storage, or null when STORAGE_PROVIDER=none (media routes answer 503). */
+    storage: ObjectStorage | null;
+    /** Platform payment gateway, or null when no Paystack key is set (billing answers 503). */
+    gateway: PaymentGateway | null;
   }
 }
 
@@ -37,6 +48,10 @@ export interface BuildAppOptions {
   rateLimit?: boolean;
   /** Dashboard origin for email links. Default: http(s)://app.<rootDomain>. */
   appUrl?: string;
+  /** Object storage (R2/S3 from env in server.ts; in-memory in tests). */
+  storage?: ObjectStorage | null;
+  /** Paystack from env in server.ts; a fake in tests. */
+  gateway?: PaymentGateway | null;
 }
 
 // Never log secrets or personal data (SECURITY.md#data-protection).
@@ -54,6 +69,8 @@ export async function buildApp({
   secureCookies = false,
   rateLimit = true,
   appUrl,
+  storage = null,
+  gateway = null,
 }: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: logLevel, redact: { paths: REDACT, censor: '[redacted]' } },
@@ -76,6 +93,8 @@ export async function buildApp({
     rootDomain,
     appUrl: (appUrl ?? `${secureCookies ? 'https' : 'http'}://app.${rootDomain}`).replace(/\/$/, ''),
   });
+  app.decorate('storage', storage);
+  app.decorate('gateway', gateway);
   csrfProtection(app);
   requestContext(app, { rootDomain });
 
@@ -86,6 +105,11 @@ export async function buildApp({
   await app.register(customerRoutes);
   await app.register(adminRoutes);
   await app.register(billingRoutes);
+  await app.register(siteRoutes);
+  await app.register(mediaRoutes);
+  await app.register(contentRoutes);
+  await app.register(internalSitesRoutes);
+  await app.register(webhookRoutes);
 
   app.addHook('onClose', async () => {
     await Promise.all([disconnectPrisma(), closeQueue()]);

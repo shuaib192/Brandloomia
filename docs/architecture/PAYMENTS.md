@@ -7,7 +7,7 @@ There are two money flows. Both go through **Brandloomia's own Paystack account*
 | **Platform billing** | Tenant → Brandloomia (subscriptions) | Platform Paystack account | ✓ |
 | **Tenant commerce** | End customer → Tenant (orders; later bookings, donations, courses) | Platform Paystack account with a **split** to the tenant's **subaccount**. Paystack settles the tenant's share directly to the tenant's bank. | ✓ |
 
-> **Decided:** D-2 = split payments via Paystack subaccounts. Tenants never connect their own gateways, and we never hold tenant funds. **Still Open:** [D-1](../product/OPEN-DECISIONS.md#d-1--primary-payment-provider-for-platform-billing) has no recorded decision, although ADR-0007 assumes Paystack.
+> **Decided:** [D-1](../product/OPEN-DECISIONS.md#d-1--primary-payment-provider-for-platform-billing) = Paystack is the primary payment provider (2026-12-10). D-2 = split payments via Paystack subaccounts. Tenants never connect their own gateways, and we never hold tenant funds.
 
 ---
 
@@ -68,6 +68,29 @@ The gateway always uses the **platform** Paystack keys. They're admin-managed (A
 ### Renewals
 
 Proposed for v1: **manual renewal** with reminders. It's the simplest option and works with card, transfer and USSD. Automatic recurring charges (e.g. Paystack Subscriptions) can come later and must still be driven by webhooks.
+
+### Implemented: platform billing
+
+Code: `apps/api/src/payments/` (gateway interface, Paystack over `fetch`), `modules/billing/checkout-service.ts`, `modules/billing/fulfil-service.ts`, `modules/webhooks/`. Tests use a fake gateway that signs with the real HMAC (`apps/api/test/helpers/gateway.ts`).
+
+| Endpoint | Who | Notes |
+|---|---|---|
+| `POST /billing/checkout` `{ planKey }` | Owner, verified email, not while impersonating | Active **public** plans with a price only (422 for free plans). Creates the pending invoice (`BL-SUB-<uuid>`, amount and currency from the plan), returns `{ invoice, redirectUrl }`. Paystack down: 503 and the invoice is `cancelled`. |
+| `GET /billing/invoices`, `GET /billing/invoices/:reference` | Owner | The return page polls the second until `paid` or `failed`. |
+| `POST /webhooks/paystack` | Paystack (signed) | See below. |
+
+Webhook handling:
+- Raw body through a content parser scoped to the webhook plugin; signature `x-paystack-signature` = HMAC-SHA512 of the body with the secret key, compared in constant time.
+- Paystack events have no id, so `WebhookEvent.eventId` is the SHA-256 of the body. Stored payload keeps only safe `data` fields (no `authorization`, `customer`, card details).
+- Bad or missing signature: stored as `ignored` with `signatureValid: false`, answer 401. It doesn't block a later correctly signed delivery of the same body.
+- Duplicate of a `processed`/`ignored` event: 200, nothing done. A `failed` one (e.g. Paystack verify unreachable, answered 5xx) is processed again on Paystack's retry.
+- `charge.success` with `BL-SUB-…`: find the tenant with `prismaAdmin` (lookup only), `verifyPayment`, then fulfil in one tenant transaction with the invoice row locked. Other events and prefixes: `ignored` until their modules exist.
+- Verified `failed` → invoice `failed`. `pending` → left pending. **Amount or currency mismatch** → not fulfilled, invoice stays `pending`, `AuditLog` `billing.payment.mismatch`, error log (Sentry alert), event `failed`.
+- Paid: invoice `paid` with a number from a platform-wide sequence (`BL-2026-000123`), period, channel, provider ref; `AuditLog` `billing.subscription.paid`; entitlement cache cleared; receipt email to each owner (deduped per invoice).
+
+**Membership on payment (Proposed):** paying for the plan you're on extends that membership from the later of now and its current end (paying early loses nothing, a trial on that plan becomes `active`). Paying for a different plan cancels the current membership and starts the new one now, with **no proration**.
+
+Not done yet: invoice **PDF** (BILL-4; the PDF library is still Proposed in TECH-STACK), starting **trials** (nothing creates a `trialing` membership yet; when and how trials start isn't specified), platform keys from **`PlatformSetting`** (ADM-3, admin console; today the key comes from `PAYSTACK_SECRET_KEY`), and cancelling stale pending invoices.
 
 ### Bank transfer / offline payment
 

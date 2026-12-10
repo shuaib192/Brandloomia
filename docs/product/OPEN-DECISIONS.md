@@ -4,11 +4,11 @@ Questions that block or shape work. Each has an owner, a deadline (the milestone
 
 | ID | Question | Blocks | Owner | Status |
 |---|---|---|---|---|
-| D-1 | Which payment provider is primary for platform billing? | M0 end | Both | **Open** |
+| D-1 | Which payment provider is primary for platform billing? | M0 end | Both | **Decided** — Paystack |
 | D-2 | Commission model for tenant sales | M3 | Product | **Decided** — split payments ([ADR-0007](../adr/0007-paystack-split-payments.md)) |
 | D-3 | Plan tiers, prices and limits | M1 start | Product | **Open** |
 | D-4 | Email provider | M0 | Eng | **Open** |
-| D-5 | Object storage provider | M1 | Eng | **Open** |
+| D-5 | Object storage provider | M1 | Eng | **Decided** — hybrid R2/S3, R2 for the demo |
 | D-6 | Video provider for courses | M4 | Eng | Deferred |
 | D-7 | Multiple businesses per user in the UI | v1.1 | Product | Proposed — confirm |
 | D-8 | Template strategy | M1 | Product | Proposed — confirm |
@@ -28,7 +28,7 @@ Questions that block or shape work. Each has an owner, a deadline (the milestone
 
 **Recommendation:** Paystack primary; design a gateway interface so Flutterwave/Stripe can be added later.
 
-**Decision:** _____ **Date:** _____
+**Decision:** **Paystack** is the primary (and, for now, only) payment provider, for platform billing and tenant sales (ADR-0007). The gateway interface in `apps/api/src/payments/` keeps a second provider possible later. **Date:** 2026-12-10
 
 ---
 
@@ -49,6 +49,8 @@ Questions that block or shape work. Each has an owner, a deadline (the milestone
 ## D-3 — Plan tiers, prices and limits
 
 Draft to react to (numbers are placeholders, not recommendations):
+
+> **Decided 2026-12-10:** no free tier. New businesses get a 30-day trial of a paid plan (Business for the demo); see PLANS-AND-GATING.md#trials. Prices and limits below are still open.
 
 | | Free / Trial | Starter | Business | Pro |
 |---|---|---|---|---|
@@ -82,7 +84,7 @@ Options: Cloudflare R2 (no egress fees), Backblaze B2, AWS S3, DigitalOcean Spac
 
 **Recommendation:** Cloudflare R2 for media; the same or a different bucket/provider for backups (see [BACKUPS.md](../operations/BACKUPS.md)).
 
-**Decision:** _____ **Date:** _____
+**Decision:** **Hybrid, switchable.** The code talks to any S3-compatible service through one client; `STORAGE_PROVIDER=r2|s3` picks Cloudflare R2 or Amazon S3 by config alone. **Cloudflare R2 for the demo**; production may stay on R2 or switch to S3 without code changes. Tests use an in-memory fake, so there's no local storage container. Backups provider still open (BACKUPS.md). **Date:** 2026-12-10
 
 ---
 

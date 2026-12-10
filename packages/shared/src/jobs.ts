@@ -21,7 +21,9 @@ export const JobPayloads = {
   'membership.expiry-sweep': z.object({}),
   'membership.reminders': z.object({}),
   'media.process-image': z.object({ tenantId: Id, mediaAssetId: Id }),
-  'site.revalidate': z.object({ tenantId: Id }),
+  'media.cleanup': z.object({}),
+  // No postId: the whole site (publish, unpublish). With postId: that post and the post list.
+  'site.revalidate': z.object({ tenantId: Id, postId: Id.optional() }),
   'tenant.hard-delete': z.object({ tenantId: Id }),
   'domain.recheck': z.object({ domainId: Id }),
 } as const;
@@ -37,3 +39,11 @@ export const DEFAULT_JOB_OPTIONS = {
   removeOnComplete: { age: 24 * 60 * 60 },
   removeOnFail: { age: 7 * 24 * 60 * 60 },
 } as const;
+
+/**
+ * A dedupe job id from parts: BullMQ rejects custom ids containing ':' (and integers), so
+ * always build them here. jobId('membership', id, 'past_due') → "membership_<id>_past_due".
+ */
+export function jobId(...parts: string[]): string {
+  return parts.map((p) => p.replaceAll(':', '-')).join('_');
+}

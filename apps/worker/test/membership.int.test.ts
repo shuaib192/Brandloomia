@@ -21,9 +21,12 @@ const ctx = (): JobContext => ({
   log: pino({ level: 'silent' }),
   email: { send: vi.fn() },
   appUrl: 'http://app.brandloomia.test',
+  storage: null,
+  revalidate: null,
   jobId: 'test',
   attempt: 1,
   enqueue: async (name, payload, options) => {
+    if (options?.jobId?.includes(':')) throw new Error('Custom Id cannot contain :'); // as BullMQ
     sent.push({ name, payload: payload as JobPayload<'email.send'>, jobId: options?.jobId });
   },
 });
@@ -96,7 +99,7 @@ describe('membership.expiry-sweep', () => {
     expect(audit[0]).toMatchObject({ action: 'membership.status.changed', actorType: 'system', tenantId: paid.tenantId, metadata: { from: 'active', to: 'past_due' } });
 
     expect(mailTo(trial.email).map((s) => s.payload.subject)).toEqual(['Your free trial has ended']);
-    expect(mailTo(paid.email)[0]).toMatchObject({ name: 'email.send', jobId: `membership:${paid.membershipId}:past_due:${paid.email}` });
+    expect(mailTo(paid.email)[0]).toMatchObject({ name: 'email.send', jobId: `membership_${paid.membershipId}_past_due_${paid.email}` });
     expect(mailTo(paid.email)[0]!.payload.text).toContain('http://app.brandloomia.test/billing');
     expect(mailTo(grace.email)).toEqual([]);
     expect(mailTo(current.email)).toEqual([]);
@@ -125,7 +128,7 @@ describe('membership.reminders', () => {
     await membershipReminders({}, ctx());
 
     expect(mailTo(week.email)).toEqual([
-      expect.objectContaining({ jobId: `membership:${week.membershipId}:reminder-7d:${week.email}` }),
+      expect.objectContaining({ jobId: `membership_${week.membershipId}_reminder-7d_${week.email}` }),
     ]);
     expect(mailTo(week.email)[0]!.payload.subject).toBe('Your Business plan ends in 7 days');
     expect(mailTo(day.email)[0]!.payload.subject).toBe('Your free trial ends tomorrow');

@@ -15,6 +15,8 @@ describe('job processor', () => {
     email: { send },
     enqueue: vi.fn(),
     appUrl: 'http://app.brandloomia.test',
+    storage: null,
+  revalidate: null,
   });
 
   it('validates the payload and runs the email.send handler', async () => {
@@ -30,6 +32,6 @@ describe('job processor', () => {
 
   it('fails unknown and unhandled jobs loudly', async () => {
     await expect(process(job('does.not.exist', {}))).rejects.toThrow(/Unknown job/);
-    await expect(process(job('site.revalidate', { tenantId: crypto.randomUUID() }))).rejects.toThrow(/No handler/);
+    await expect(process(job('tenant.hard-delete', { tenantId: crypto.randomUUID() }))).rejects.toThrow(/No handler/);
   });
 });

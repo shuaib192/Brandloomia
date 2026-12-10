@@ -2,14 +2,14 @@
 // docs/architecture/PLANS-AND-GATING.md#the-entitlement
 //
 //   membership  = latest Membership with status trialing | active | past_due
-//   plan        = membership.plan ?? the active `free` plan ?? nothing (all off, all limits 0)
+//   plan        = membership.plan ?? nothing (all off, all limits 0). No free plan: new
+//                 businesses get a trial instead (lib/trial.ts), decided 2026-12-10.
 //
 // Cached in memory per tenant for 60 s; call invalidateEntitlement() after a membership or
 // plan change. The worker's lifecycle job can't reach this cache, so its transitions show up
 // within 60 s.
 import { forTenant, getPrisma } from '@brandloomia/db';
 import {
-  FALLBACK_PLAN_KEY,
   PAST_DUE_GRACE_MS,
   PlanFeatures,
   PlanLimits,
@@ -17,6 +17,7 @@ import {
   type FeatureKey,
   type LimitKey,
 } from '@brandloomia/shared';
+import { AppError } from './errors.js';
 
 const CACHE_TTL_MS = 60_000;
 
@@ -68,8 +69,7 @@ async function loadEntitlement(tenantId: string): Promise<Entitlement> {
   if (membership && !lapsed) {
     return fromPlan(membership.plan, membership.status as Entitlement['status'], membership.expiresAt);
   }
-  const free = await getPrisma().plan.findFirst({ where: { key: FALLBACK_PLAN_KEY, isActive: true } });
-  return free ? fromPlan(free, 'free', null) : NOTHING;
+  return NOTHING;
 }
 
 export async function getEntitlement(tenantId: string): Promise<Entitlement> {
@@ -117,4 +117,14 @@ export async function upgradeForLimit(limit: LimitKey, needed: number): Promise<
       return max === null || max >= needed;
     })?.key ?? null
   );
+}
+
+/** 403 PLAN_FEATURE_UNAVAILABLE unless the entitlement has `feature` (services and guards). */
+export async function assertFeature(entitlement: Entitlement, feature: FeatureKey): Promise<void> {
+  if (entitlement.features[feature]) return;
+  const upgradeTo = await upgradeForFeature(feature);
+  throw new AppError('PLAN_FEATURE_UNAVAILABLE', 'Your plan does not include this feature.', {
+    feature,
+    ...(upgradeTo ? { upgradeTo } : {}),
+  });
 }
