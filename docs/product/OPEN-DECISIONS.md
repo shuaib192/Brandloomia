@@ -82,7 +82,7 @@ Options: Cloudflare R2 (no egress fees), Backblaze B2, AWS S3, DigitalOcean Spac
 
 **Recommendation:** Cloudflare R2 for media; the same or a different bucket/provider for backups (see [BACKUPS.md](../operations/BACKUPS.md)).
 
-**Decision:** _____ **Date:** _____
+**Decision:** **Hybrid, switchable.** The code talks to any S3-compatible service through one client; `STORAGE_PROVIDER=r2|s3` picks Cloudflare R2 or Amazon S3 by config alone. **Cloudflare R2 for the demo**; production may stay on R2 or switch to S3 without code changes. Tests use an in-memory fake, so there's no local storage container. Backups provider still open (BACKUPS.md). **Date:** 2026-12-10
 
 ---
 

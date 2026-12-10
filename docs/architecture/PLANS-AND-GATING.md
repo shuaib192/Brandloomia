@@ -94,7 +94,7 @@ Feature missing → `403` with `code: "PLAN_FEATURE_UNAVAILABLE"` and `details: 
 | `products` | Create product, restore archived product, duplicate product. Counts `draft` and `active` products that aren't deleted. |
 | `categories` / `subcategories` | Create category (by whether `parentId` is set) |
 | `ordersPerMonth` | Storefront checkout (counts paid orders this calendar month). **On hitting it, still accept the order** and notify the tenant — failing a customer's checkout hurts the tenant's business. Show an upgrade warning in the dashboard. |
-| `storageMb` | Upload signing (sum of `MediaAsset.bytes` + new file size) |
+| `storageMb` | Upload signing (sum of `MediaAsset.bytes` + new file size). Pending uploads count (they hold their space until confirmed or cleaned up); failed and deleted ones don't. After resizing, `bytes` includes the WebP copies, so usage can end slightly above the limit — the next upload is then refused. |
 | `staffSeats` | Send staff invite. Counts staff members **plus pending invitations**, so accepting an invite never needs a check. Re-inviting the same email replaces the old invite and doesn't take a second seat. |
 | `customDomain` (feature) | Add domain; TLS `ask` endpoint also checks it |
 | `removeBranding` (feature) | Template renders "Made with Brandloomia" unless true |

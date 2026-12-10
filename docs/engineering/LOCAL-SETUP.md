@@ -50,7 +50,19 @@ Fill in at least:
 
 > Never commit `.env`. Only `.env.example` (with fake values) is committed.
 
-> **Local object storage:** not run locally yet. MinIO no longer publishes community Docker images, so we'll add **RustFS** (S3-compatible, console on :9001) to `docker-compose.dev.yml` in M1 when media uploads are built. Until then the `STORAGE_*` variables stay commented out in `.env.example`.
+> **Object storage (uploads):** there's no local storage container. Tests use an in-memory fake. To try uploads in the app, point `.env` at a real bucket: Cloudflare R2 for the demo (D-5), or Amazon S3. With `STORAGE_PROVIDER=none` (the default) everything else works and upload endpoints answer `503`.
+>
+> **Setting up Cloudflare R2 (one time, free tier is enough for a demo):**
+> 1. Create a Cloudflare account, open **R2 Object Storage** and create a bucket named `brandloomia-media`. Copy your **Account ID** from the R2 overview page.
+> 2. In the bucket's **Settings**, turn on the **Public Development URL** (`https://pub-….r2.dev`). That is `STORAGE_PUBLIC_URL`. (Later, a custom domain like `media.brandloomia.com` replaces it.)
+> 3. In the bucket's **Settings → CORS policy**, allow uploads from the dashboard:
+>    ```json
+>    [{ "AllowedOrigins": ["http://app.localhost:3000"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["Content-Type", "Cache-Control"], "MaxAgeSeconds": 3600 }]
+>    ```
+> 4. **R2 → Manage API tokens → Create API token**, permission **Object Read & Write**, limited to this bucket. Copy the **Access Key ID** and **Secret Access Key** (shown once).
+> 5. In your `.env` (never commit it): `STORAGE_PROVIDER=r2`, `STORAGE_R2_ACCOUNT_ID`, `STORAGE_BUCKET=brandloomia-media`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_PUBLIC_URL`. Restart api and worker; both log `storage: "r2"` on start.
+>
+> **Amazon S3 instead:** `STORAGE_PROVIDER=s3`, `STORAGE_REGION` (e.g. `eu-west-1`), the same key/bucket/public-URL variables. Nothing else changes.
 
 ## 4. Start services and set up the database
 

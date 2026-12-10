@@ -1,5 +1,5 @@
 # Local services for development — docs/engineering/LOCAL-SETUP.md.
-# Ports are bound to 127.0.0.1 only. Object storage (RustFS) is added in M1.
+# Ports are bound to 127.0.0.1 only. Object storage is a real R2/S3 bucket (D-5, LOCAL-SETUP.md).
 name: brandloomia-dev
 
 services:

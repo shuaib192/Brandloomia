@@ -32,7 +32,7 @@ brandloomia/
 │   ├── caddy/Caddyfile
 │   ├── docker-compose.yml           production
 │   └── scripts/                     backup.sh, restore.sh, deploy.sh
-├── docker-compose.dev.yml   local Postgres, Redis, Mailpit (RustFS added in M1)
+├── docker-compose.dev.yml   local Postgres, Redis, Mailpit (object storage is R2/S3, see LOCAL-SETUP.md)
 ├── docs/                    ← these docs
 ├── .github/workflows/       CI and deploy
 ├── .env.example
