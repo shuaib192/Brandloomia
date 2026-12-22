@@ -18,18 +18,17 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
-import {
-  THEME_FONTS,
-  type PageDetail as ApiPageDetail,
-  type PageSummary,
-  type PublishResponse,
-  type SectionType,
-  type SiteResponse,
-  type SiteSettings,
-  type SiteTheme,
-  type TemplateKey,
-  type UpdatePageInput,
-  type UpdateSiteInput,
+import type {
+  PageDetail as ApiPageDetail,
+  PageSummary,
+  PublishResponse,
+  SectionType,
+  SiteResponse,
+  SiteSettings,
+  SiteTheme,
+  TemplateKey,
+  UpdatePageInput,
+  UpdateSiteInput,
 } from "@brandloomia/shared";
 import { useAuth } from "@/components/auth-provider";
 import { siteAddress } from "@/lib/config";
@@ -71,6 +70,10 @@ const sectionTypes: { key: SectionType; label: string }[] = [
 ];
 
 const sectionLabel = (type: SectionType) => sectionTypes.find((item) => item.key === type)?.label ?? type;
+
+// Kept in step with the API by the type: the web app imports only types from @brandloomia/shared,
+// whose source can't be loaded by the dev server.
+const THEME_FONTS: SiteTheme["headingFont"][] = ["Inter", "DM Sans", "Poppins", "Montserrat", "Open Sans", "Lato", "Playfair Display", "Lora", "Merriweather"];
 
 type Tab = "site" | "pages" | "sections";
 const tabs: { key: Tab; label: string }[] = [

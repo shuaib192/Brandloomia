@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
-import { richText, type Link, type RichText } from "@brandloomia/shared";
+import type { Link, RichText } from "@brandloomia/shared";
 import { Button } from "@/components/ui";
 import type { EditorSection } from "./types";
 
@@ -43,6 +43,11 @@ function richTextToText(doc: RichText): string {
   }
   return walk(doc).trim();
 }
+
+const richText = (...paragraphs: string[]): RichText => ({
+  type: "doc",
+  content: paragraphs.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+});
 
 type HeroSection = Extract<EditorSection, { type: "hero" }>;
 
