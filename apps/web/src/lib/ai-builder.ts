@@ -148,6 +148,8 @@ Actions:
 {"type":"rename_page","pageId":"p1","title":"..."}
 {"type":"set_socials","instagram":"https://…","facebook":"…","x":"…"}
 {"type":"set_logo","imageId":"img1"}
+{"type":"set_template","template":"classic"|"storefront"|"creative"}   (the overall design)
+{"type":"set_menu","menu":"header"|"footer","links":[{"label":"...","pageId":"p1"} or {"label":"...","url":"https://…"}]}   (replaces the whole menu)
 Risky actions; the app shows the user a button to confirm each one:
 {"type":"publish_site"} {"type":"unpublish_site"} {"type":"publish_post","id":"b1"}
 {"type":"delete_section","sectionId":"s1"} {"type":"delete_page","pageId":"p1"} {"type":"delete_item","id":"v1"}   (v = service, f = faq, b = post)
@@ -362,6 +364,20 @@ export async function runBuilder(
           if (!mediaId) throw new BuilderError(400, "Attach the picture first");
           site.theme = { ...site.theme, logo: { mediaId, alt: "Logo" } };
           await call(caller, "/site", "PATCH", { theme: site.theme });
+          break;
+        }
+        case "set_template":
+          label = `Switched to the ${text(action.template, 20)} design`;
+          await call(caller, "/site", "PATCH", { templateKey: action.template });
+          break;
+        case "set_menu": {
+          const key = action.menu === "footer" ? "footer" : "header";
+          label = `Updated the ${key === "header" ? "top" : "footer"} menu`;
+          const items = (Array.isArray(action.links) ? action.links.filter(isJson) : []).map((link) => ({
+            label: text(link.label, 40),
+            link: typeof link.url === "string" ? { kind: "url", url: link.url } : { kind: "page", pageId: ids.real(link.pageId) },
+          }));
+          await call(caller, `/menus/${key}`, "PUT", { items });
           break;
         }
         case "publish_site":

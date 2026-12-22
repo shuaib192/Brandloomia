@@ -55,6 +55,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
+  // Matched only so tenant hosts get their own copies above.
+  if (pathname === "/robots.txt" || pathname === "/sitemap.xml") return NextResponse.next();
+
   const onRoot = rootHosts.has(host);
   const onApp = host === appHost;
   const dashboardPath = isDashboardPath(pathname);
@@ -70,5 +73,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

@@ -1,4 +1,5 @@
-// Classic template renderers for the section library (SITE-2).
+// Renderers for the section library (SITE-2). The three templates share them: Classic is the
+// default, and `in-data-[template=…]` classes restyle it for Storefront and Creative.
 import type { ReactNode } from "react";
 import type { LivePostSummary, LiveSnapshot, SectionType, sectionRegistry } from "@brandloomia/shared";
 import { CtaLink, hrefFor, Picture, Prose } from "./parts";
@@ -8,11 +9,11 @@ export interface Context { site: LiveSnapshot; posts: LivePostSummary[]; brand: 
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 const display = "[font-family:var(--heading)] tracking-tight text-balance";
-const card = "rounded-3xl border border-neutral-200/80 bg-white p-7 transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-neutral-900/10";
+const card = "rounded-3xl border border-neutral-200/80 bg-white p-7 transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-neutral-900/10 in-data-[template=storefront]:rounded-xl in-data-[template=storefront]:p-5 in-data-[template=creative]:rounded-none in-data-[template=creative]:border-0 in-data-[template=creative]:border-t-2 in-data-[template=creative]:border-neutral-900 in-data-[template=creative]:bg-transparent";
 
 function Block({ heading, intro, tinted, children }: { heading?: string | undefined; intro?: string | undefined; tinted?: boolean; children: ReactNode }) {
   return (
-    <section className={`py-20 sm:py-28 ${tinted ? "bg-neutral-50" : ""}`}>
+    <section className={`py-20 sm:py-28 in-data-[template=storefront]:py-14 in-data-[template=creative]:py-28 in-data-[template=creative]:sm:py-36 ${tinted ? "bg-neutral-50 in-data-[template=creative]:bg-transparent" : ""}`}>
       <div className={wrap}>
         {heading ? (
           <header className="mb-12 max-w-2xl">
@@ -31,19 +32,22 @@ const grid = "grid gap-5 sm:grid-cols-2 lg:grid-cols-3";
 
 function Hero({ data, ctx, first }: { data: Data<"hero">; ctx: Context; first: boolean }) {
   const Title = first ? "h1" : "h2";
+  // Storefront: a bold colour band. Creative: oversized, left-aligned type.
+  const look = ctx.site.templateKey;
+  const center = look === "classic" ? "mx-auto max-w-3xl text-center" : look === "creative" ? "max-w-5xl" : "max-w-2xl";
   return (
-    <section className="relative overflow-hidden" aria-roledescription={data.slides.length > 1 ? "carousel" : undefined}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)] bg-[radial-gradient(60%_70%_at_85%_10%,color-mix(in_srgb,var(--p)_22%,transparent),transparent),radial-gradient(50%_60%_at_0%_100%,color-mix(in_srgb,var(--s)_14%,transparent),transparent)]" />
+    <section className="relative overflow-hidden in-data-[template=storefront]:bg-(--p) in-data-[template=storefront]:text-(--on-p)" aria-roledescription={data.slides.length > 1 ? "carousel" : undefined}>
+      <div aria-hidden className="pointer-events-none absolute inset-0 in-data-[template=creative]:hidden in-data-[template=storefront]:hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)] bg-[radial-gradient(60%_70%_at_85%_10%,color-mix(in_srgb,var(--p)_22%,transparent),transparent),radial-gradient(50%_60%_at_0%_100%,color-mix(in_srgb,var(--s)_14%,transparent),transparent)]" />
       <div className="relative flex snap-x snap-mandatory overflow-x-auto">
         {data.slides.map((slide, index) => {
           const hasImage = Boolean(slide.image && ctx.site.media[slide.image.mediaId]);
           return (
             <div key={index} className="w-full shrink-0 snap-center">
-              <div className={`${wrap} grid items-center gap-12 py-20 sm:py-32 ${hasImage ? "lg:grid-cols-2" : ""}`}>
-                <div className={hasImage ? "" : "mx-auto max-w-3xl text-center"}>
-                  <Title className={`${display} text-[2.6rem] font-bold leading-[1.04] sm:text-6xl lg:text-7xl`}>{slide.heading}</Title>
-                  {slide.subheading ? <p className="mt-6 text-lg leading-relaxed text-neutral-600 sm:text-xl">{slide.subheading}</p> : null}
-                  {slide.cta ? <div className="mt-9"><CtaLink label={slide.cta.label} href={hrefFor(slide.cta.href, ctx.site)} /></div> : null}
+              <div className={`${wrap} grid items-center gap-12 py-20 sm:py-32 in-data-[template=storefront]:py-14 in-data-[template=storefront]:sm:py-20 ${hasImage ? "lg:grid-cols-2" : ""}`}>
+                <div className={hasImage ? "" : center}>
+                  <Title className={`${display} text-[2.6rem] font-bold leading-[1.04] sm:text-6xl lg:text-7xl in-data-[template=creative]:font-medium in-data-[template=creative]:sm:text-7xl in-data-[template=creative]:lg:text-[6.5rem]`}>{slide.heading}</Title>
+                  {slide.subheading ? <p className="mt-6 max-w-2xl text-lg leading-relaxed text-neutral-600 sm:text-xl in-data-[template=classic]:mx-auto in-data-[template=storefront]:text-(--on-p) in-data-[template=storefront]:opacity-90">{slide.subheading}</p> : null}
+                  {slide.cta ? <div className="mt-9"><CtaLink variant={look === "storefront" ? "light" : undefined} label={slide.cta.label} href={hrefFor(slide.cta.href, ctx.site)} /></div> : null}
                 </div>
                 {hasImage ? <Picture id={slide.image?.mediaId} alt={slide.image?.alt} site={ctx.site} eager={index === 0} className="aspect-[4/5] w-full rounded-[2rem] object-cover shadow-2xl sm:aspect-square" /> : null}
               </div>
@@ -102,7 +106,7 @@ function Portfolio({ data, ctx }: { data: Data<"portfolio">; ctx: Context }) {
   if (items.length === 0) return null;
   return (
     <Block heading={data.heading} intro={data.intro}>
-      <ul className={grid}>
+      <ul className={ctx.site.templateKey === "creative" ? "grid gap-10 sm:grid-cols-2" : grid}>
         {items.map((item) => (
           <li key={item.id} className="group">
             <div className="overflow-hidden rounded-3xl bg-neutral-100">

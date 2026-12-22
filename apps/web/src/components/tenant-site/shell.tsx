@@ -36,8 +36,8 @@ export function SiteShell({ site, brand, showBranding, children }: { site: LiveS
   const socials = Object.entries(settings.socials).filter((entry): entry is [string, string] => Boolean(entry[1]));
 
   return (
-    <div style={style} className="flex min-h-svh flex-col bg-white text-neutral-900 antialiased">
-      <header className="sticky top-0 z-40 border-b border-neutral-200/70 bg-white/85 backdrop-blur-xl">
+    <div style={style} data-template={site.templateKey} className="flex min-h-svh flex-col bg-white text-neutral-900 antialiased data-[template=creative]:bg-[#faf7f2]">
+      <header className="sticky top-0 z-40 border-b border-neutral-200/70 bg-white/85 backdrop-blur-xl in-data-[template=creative]:border-transparent in-data-[template=creative]:bg-[#faf7f2]/90 in-data-[template=storefront]:border-b-4 in-data-[template=storefront]:border-(--p)">
         <div className="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-6 px-5 sm:px-8">
           <Link href="/" aria-label={`${brand} home`}>{mark}</Link>
           <nav aria-label="Main" className="hidden items-center gap-8 md:flex">
