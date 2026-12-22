@@ -47,6 +47,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
 
+  // Tenant sites: {slug}.<root> renders the published site.
+  if (host.endsWith(`.${rootDomain}`) && host !== appHost && host !== `www.${rootDomain}`) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/site/${host}${pathname === "/" ? "" : pathname}`;
+    return NextResponse.rewrite(url);
+  }
+
   const onRoot = rootHosts.has(host);
   const onApp = host === appHost;
   const dashboardPath = isDashboardPath(pathname);
