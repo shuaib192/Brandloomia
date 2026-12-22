@@ -9,6 +9,7 @@ import {
   Check,
   ChevronsUpDown,
   Contact,
+  FileText,
   Globe,
   GraduationCap,
   LayoutDashboard,
@@ -35,6 +36,7 @@ import { cn } from "@/lib/utils";
 const nav = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard, group: "Workspace" },
   { label: "Sites", href: "/dashboard/sites", icon: Globe, group: "Workspace" },
+  { label: "Content", href: "/dashboard/content", icon: FileText, group: "Workspace" },
   { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace" },
   { label: "Products", href: "/dashboard/products", icon: Package, group: "Workspace" },
   { label: "Customers", href: "/dashboard/customers", icon: Users, group: "Workspace" },
