@@ -39,18 +39,18 @@ const nav = [
   { label: "AI builder", href: "/dashboard/builder", icon: Sparkles, group: "Workspace" },
   { label: "Sites", href: "/dashboard/sites", icon: Globe, group: "Workspace" },
   { label: "Content", href: "/dashboard/content", icon: FileText, group: "Workspace" },
-  { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace" },
-  { label: "Products", href: "/dashboard/products", icon: Package, group: "Workspace" },
-  { label: "Customers", href: "/dashboard/customers", icon: Users, group: "Workspace" },
-  { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, group: "Workspace" },
-  { label: "Marketing", href: "/dashboard/marketing", icon: Megaphone, group: "Grow" },
-  { label: "Discounts", href: "/dashboard/discounts", icon: Tag, group: "Grow" },
-  { label: "Bookings", href: "/dashboard/bookings", icon: CalendarDays, group: "Grow" },
-  { label: "Courses", href: "/dashboard/courses", icon: GraduationCap, group: "Grow" },
-  { label: "Cards", href: "/dashboard/cards", icon: Contact, group: "Grow" },
-  { label: "Domains", href: "/dashboard/domains", icon: Globe, group: "Manage" },
-  { label: "Integrations", href: "/dashboard/integrations", icon: Plug, group: "Manage" },
-  { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate, group: "Manage" },
+  { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace", soon: true },
+  { label: "Products", href: "/dashboard/products", icon: Package, group: "Workspace", soon: true },
+  { label: "Customers", href: "/dashboard/customers", icon: Users, group: "Workspace", soon: true },
+  { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, group: "Workspace", soon: true },
+  { label: "Marketing", href: "/dashboard/marketing", icon: Megaphone, group: "Grow", soon: true },
+  { label: "Discounts", href: "/dashboard/discounts", icon: Tag, group: "Grow", soon: true },
+  { label: "Bookings", href: "/dashboard/bookings", icon: CalendarDays, group: "Grow", soon: true },
+  { label: "Courses", href: "/dashboard/courses", icon: GraduationCap, group: "Grow", soon: true },
+  { label: "Cards", href: "/dashboard/cards", icon: Contact, group: "Grow", soon: true },
+  { label: "Domains", href: "/dashboard/domains", icon: Globe, group: "Manage", soon: true },
+  { label: "Integrations", href: "/dashboard/integrations", icon: Plug, group: "Manage", soon: true },
+  { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate, group: "Manage", soon: true },
   { label: "Settings", href: "/dashboard/settings", icon: Settings, group: "Manage" },
 ];
 
@@ -159,6 +159,7 @@ function SidebarBody({ pathname }: { pathname: string }) {
                     >
                       <item.icon className={cn("h-4 w-4", activeNav ? "text-brand-2" : "text-faint")} />
                       {item.label}
+                      {"soon" in item ? <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-faint">Soon</span> : null}
                     </Link>
                   );
                 })}
