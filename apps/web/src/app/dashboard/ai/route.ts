@@ -1,0 +1,40 @@
+import { BuilderError, runBuilder, signedInUser, type Caller, type ChatTurn } from "@/lib/ai-builder";
+
+// A per-user cap so one account can't spend the whole AI allowance. Held in memory: it resets on
+// restart and isn't shared between servers (AI-BUILDER.md#limits).
+const PER_HOUR = 20;
+const used = new Map<string, number[]>();
+
+const fail = (status: number, message: string) => Response.json({ error: { code: "AI_BUILDER", message } }, { status });
+
+function turns(value: unknown): ChatTurn[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-4).flatMap((turn: unknown) => {
+    const { role, content } = (turn ?? {}) as { role?: unknown; content?: unknown };
+    return (role === "user" || role === "assistant") && typeof content === "string" ? [{ role, content: content.slice(0, 500) }] : [];
+  });
+}
+
+export async function POST(request: Request) {
+  const host = request.headers.get("host") ?? "";
+  const origin = request.headers.get("origin") ?? "";
+  // Tenant sites are same-site subdomains, so SameSite cookies alone don't stop them posting here.
+  if (!URL.canParse(origin) || new URL(origin).host !== host) return fail(403, "Cross-origin request blocked");
+  const caller: Caller = { cookie: request.headers.get("cookie") ?? "", host, origin };
+
+  const body = (await request.json().catch(() => null)) as { message?: unknown; history?: unknown; page?: unknown } | null;
+  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  if (!message || message.length > 1000) return fail(400, "Type a message of up to 1000 characters.");
+
+  try {
+    const userId = await signedInUser(caller);
+    const recent = (used.get(userId) ?? []).filter((time) => Date.now() - time < 3_600_000);
+    if (recent.length >= PER_HOUR) return fail(429, "You've used this hour's AI messages. Try again later.");
+    used.set(userId, [...recent, Date.now()]);
+    return Response.json(await runBuilder(caller, message, turns(body?.history), typeof body?.page === "string" ? body.page : ""));
+  } catch (error) {
+    if (error instanceof BuilderError) return fail(error.status, error.message);
+    console.error("ai builder failed", error instanceof Error ? error.name : error);
+    return fail(502, "Something went wrong. Please try again.");
+  }
+}

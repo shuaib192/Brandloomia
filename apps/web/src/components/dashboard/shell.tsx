@@ -22,6 +22,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Sparkles,
   Tag,
   Users,
   X,
@@ -35,6 +36,7 @@ import { cn } from "@/lib/utils";
 
 const nav = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard, group: "Workspace" },
+  { label: "AI builder", href: "/dashboard/builder", icon: Sparkles, group: "Workspace" },
   { label: "Sites", href: "/dashboard/sites", icon: Globe, group: "Workspace" },
   { label: "Content", href: "/dashboard/content", icon: FileText, group: "Workspace" },
   { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace" },
@@ -242,6 +244,8 @@ function ImpersonationBanner() {
     }
     router.replace("/login");
   }
+
+  if (!me.impersonated) return null;
 
   return (
     <div className="mb-5 flex flex-col gap-3 rounded-xl border border-brand/30 bg-brand/10 px-4 py-3 text-sm text-fg sm:flex-row sm:items-center sm:justify-between">

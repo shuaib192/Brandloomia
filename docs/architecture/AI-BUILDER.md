@@ -1,0 +1,39 @@
+# AI builder
+
+Status: **Proposed**. Added 2026-12-22 at the request of the frontend owner; not yet in PRD or MVP-SCOPE.
+
+A signed-in user describes a change in chat; the site draft changes and a preview redraws. Nothing is published until they press Publish.
+
+## Flow
+
+1. `/dashboard/builder` posts the message, the last four turns and the previewed page to `POST /dashboard/ai` (a Next.js route handler).
+2. The handler checks the Origin, confirms the session with `GET /auth/me` and applies the per-user limit.
+3. It reads the site, pages and current page from the API and sends a compact copy to the model.
+4. The model returns JSON: a reply and a list of actions.
+5. Each action is applied through the public API **with the user's own cookie**, so tenancy, permissions, plan limits and validation apply unchanged. The handler has no database access and no extra privileges.
+6. `/preview` redraws from `GET /site/preview` using the same components as the live site.
+
+## What it can and cannot do
+
+Can: add, edit, show/hide and reorder sections; add pages, services and FAQs; change colours, fonts and contact details.
+
+Cannot: delete, publish, upload images, or touch billing, staff or domains. The prompt also forbids inventing testimonials, people, prices or contact details; that is an instruction to the model, not a guarantee.
+
+Page, section, theme and contact edits stay in the draft until the site is published. Services and FAQs are records: they appear on the site at the next publish.
+
+## Provider and privacy
+
+Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.
+
+Sent to Groq: the user's messages, page titles, the current page's section content, theme and contact details. This needs adding to the privacy policy and to TECH-STACK.md before launch.
+
+## Limits
+
+- 20 messages per user per hour, held in memory: resets on restart and is per server. Move to Redis and plan limits before launch.
+- The provider's free tier is small and shared by **all** users of one key. Check console.groq.com/settings/limits.
+
+## Open
+
+- Is this a plan feature, and on which plans? (PLANS-AND-GATING.md)
+- Should the orchestration move into `apps/api`?
+- Undo (site versions exist only for published snapshots).
