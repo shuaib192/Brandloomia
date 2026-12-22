@@ -17,6 +17,7 @@ const dashboardPrefixes = [
   "/verify-email",
   "/onboarding",
   "/dashboard",
+  "/billing",
   "/accept-invite",
   "/confirm-email-change",
   "/impersonate",

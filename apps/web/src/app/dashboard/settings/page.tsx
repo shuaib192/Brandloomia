@@ -14,7 +14,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui";
-import { PageHeader, Panel, Progress, StatusPill } from "@/components/dashboard/ui";
+import { PageHeader, Panel, StatusPill } from "@/components/dashboard/ui";
+import { BillingPanel } from "@/components/dashboard/billing-panel";
 import { Modal } from "@/components/modal";
 import { toast } from "@/components/toast";
 import { cn } from "@/lib/utils";
@@ -455,77 +456,7 @@ export default function SettingsPage() {
             </Panel>
           ) : null}
 
-          {tab === "Billing" ? (
-            <>
-              <Panel title="Current plan" description="You're on the Pro plan." action={<StatusPill status="active" />}>
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <p className="text-2xl font-semibold tracking-tight text-fg">
-                      ₦25,000<span className="text-sm font-normal text-muted">/month</span>
-                    </p>
-                    <p className="mt-1 text-xs text-faint">Renews on 9 January 2027</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => toast("Opening billing portal…", "info")}>
-                      Manage billing
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="border-brand/40 text-brand hover:bg-brand/10"
-                      onClick={() => toast("Cancellation scheduled for period end", "info")}
-                    >
-                      Cancel plan
-                    </Button>
-                  </div>
-                </div>
-                <div className="mt-5 space-y-3 border-t border-white/[0.06] pt-4">
-                  {[
-                    { label: "Sites", value: 40, hint: "2 of 5" },
-                    { label: "Products", value: 8, hint: "8 of 100" },
-                    { label: "Storage", value: 22, hint: "1.1 GB of 5 GB" },
-                  ].map((u) => (
-                    <div key={u.label}>
-                      <div className="mb-1.5 flex items-center justify-between text-xs">
-                        <span className="text-muted">{u.label}</span>
-                        <span className="text-faint">{u.hint}</span>
-                      </div>
-                      <Progress value={u.value} />
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-              <Panel title="Invoices" description="Download receipts for your records.">
-                <div className="space-y-2">
-                  {[
-                    { id: "INV-2026-012", amount: "₦25,000", date: "9 Dec 2026" },
-                    { id: "INV-2026-011", amount: "₦25,000", date: "9 Nov 2026" },
-                    { id: "INV-2026-010", amount: "₦25,000", date: "9 Oct 2026" },
-                  ].map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3"
-                    >
-                      <div>
-                        <p className="font-mono text-xs text-fg">{inv.id}</p>
-                        <p className="text-xs text-faint">{inv.date}</p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-sm font-medium text-fg">{inv.amount}</span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toast(`Downloading ${inv.id}`, "info")}
-                        >
-                          Download
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            </>
-          ) : null}
+          {tab === "Billing" ? <BillingPanel /> : null}
 
           {tab === "Domains" ? (
             <>
