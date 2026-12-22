@@ -1,39 +1,44 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/toast";
+import { apiFetch, errorMessage } from "@/lib/api";
 
-const fieldClass =
-  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.03] text-center text-lg font-semibold tracking-[0.4em] text-fg placeholder:text-faint focus:border-white/25 focus:outline-none focus:ring-2 focus:ring-brand/40";
+type State = { status: "checking" | "missing" | "verifying" | "success" | "error"; message?: string };
 
 export default function VerifyEmailPage() {
-  const router = useRouter();
-  const [code, setCode] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<State>({ status: "checking" });
+  const started = useRef(false);
 
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (code.replace(/\D/g, "").length !== 6) {
-      toast("Enter the 6-digit code from your email", "error");
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("token");
+    if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState({ status: "missing" });
       return;
     }
-    setLoading(true);
-    window.setTimeout(() => {
-      setLoading(false);
-      toast("Email verified", "success");
-      router.push("/onboarding");
-    }, 900);
-  }
+    if (started.current) return;
+    started.current = true;
+    setState({ status: "verifying" });
+    void (async () => {
+      try {
+        await apiFetch<{ message: string }>("/auth/email/verify", { method: "POST", body: { token } });
+        setState({ status: "success" });
+        toast("Email verified", "success");
+      } catch (error) {
+        setState({ status: "error", message: errorMessage(error) });
+      }
+    })();
+  }, []);
 
   return (
     <AuthShell
       title="Verify your email"
-      subtitle="We sent a 6-digit code to your inbox. Enter it below to activate your account."
+      subtitle="We sent a verification link to your inbox. Opening it activates publishing for your site."
       footer={
         <>
           Wrong email?{" "}
@@ -43,40 +48,59 @@ export default function VerifyEmailPage() {
         </>
       }
     >
-      <form onSubmit={submit} className="space-y-4">
-        <div className="space-y-1.5">
-          <label htmlFor="code" className="text-sm font-medium text-fg/90">
-            Verification code
-          </label>
-          <input
-            id="code"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="000000"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            required
-            className={fieldClass}
-          />
+      {state.status === "checking" || state.status === "verifying" ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center text-sm text-muted">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-brand-2" />
+          <p className="mt-3">Verifying your email…</p>
         </div>
-        <Button type="submit" size="lg" className="w-full" disabled={loading}>
-          {loading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Verifying…
-            </>
-          ) : (
-            "Verify email"
-          )}
-        </Button>
-        <button
-          type="button"
-          onClick={() => toast("New code sent", "info")}
-          className="w-full text-center text-sm text-muted transition-colors hover:text-fg"
-        >
-          Resend code
-        </button>
-      </form>
+      ) : null}
+
+      {state.status === "success" ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
+          <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-lime/15 text-lime">
+            <CheckCircle2 className="h-6 w-6" />
+          </span>
+          <p className="mt-4 text-sm font-medium text-fg">Email verified</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            You can publish your site now. Log in to keep building.
+          </p>
+          <Button size="sm" href="/login" className="mt-4">
+            Go to log in
+          </Button>
+        </div>
+      ) : null}
+
+      {state.status === "missing" ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
+          <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber/15 text-amber">
+            <XCircle className="h-6 w-6" />
+          </span>
+          <p className="mt-4 text-sm font-medium text-fg">This link is incomplete</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            Open the full verification link from your email. You can request a new one from your
+            dashboard.
+          </p>
+          <Button size="sm" href="/login" className="mt-4">
+            Back to log in
+          </Button>
+        </div>
+      ) : null}
+
+      {state.status === "error" ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
+          <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-brand/15 text-brand">
+            <XCircle className="h-6 w-6" />
+          </span>
+          <p className="mt-4 text-sm font-medium text-fg">That link didn&apos;t work</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {state.message ?? "The link may have expired or already been used."} Log in and request
+            a fresh verification email from your dashboard.
+          </p>
+          <Button size="sm" href="/login" className="mt-4">
+            Back to log in
+          </Button>
+        </div>
+      ) : null}
     </AuthShell>
   );
 }

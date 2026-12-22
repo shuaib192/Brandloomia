@@ -98,9 +98,11 @@ export function Panel({
 const statusStyles: Record<string, string> = {
   paid: "bg-lime/15 text-lime",
   live: "bg-lime/15 text-lime",
+  published: "bg-lime/15 text-lime",
   active: "bg-lime/15 text-lime",
   pending: "bg-amber/15 text-amber",
   draft: "bg-white/10 text-muted",
+  unpublished: "bg-amber/15 text-amber",
   refunded: "bg-brand/15 text-brand",
   failed: "bg-red-500/15 text-red-300",
   archived: "bg-white/10 text-muted",
