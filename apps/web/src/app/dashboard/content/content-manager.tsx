@@ -8,6 +8,7 @@ import { StatusPill } from "@/components/dashboard/ui";
 import { Modal } from "@/components/modal";
 import { toast } from "@/components/toast";
 import { apiFetch, errorMessage, isUnauthenticated } from "@/lib/api";
+import { IMAGE_ACCEPT, uploadImage } from "@/lib/upload";
 import type { Collection, Field } from "./collections";
 import { toBody, toValues, validate, type Item, type Values } from "./form-values";
 
@@ -254,8 +255,39 @@ function ItemForm({
     }
   }
 
+  async function pick(name: string, file: File | undefined) {
+    if (!file) return;
+    setSaving(true);
+    setError(null);
+    try {
+      set(name, (await uploadImage(file)).id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function control(field: Field) {
     const value = String(values[field.name] ?? "");
+    if (field.kind === "image") {
+      return (
+        <div className="flex items-center gap-3">
+          <input
+            id={field.name}
+            type="file"
+            accept={IMAGE_ACCEPT}
+            className="min-w-0 flex-1 text-xs text-muted file:mr-3 file:rounded-full file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-fg"
+            onChange={(e) => void pick(field.name, e.target.files?.[0])}
+          />
+          {value ? (
+            <button type="button" className="text-xs text-faint hover:text-brand" onClick={() => set(field.name, "")}>
+              Remove picture
+            </button>
+          ) : null}
+        </div>
+      );
+    }
     const common = { id: field.name, value, required: field.required, maxLength: field.max };
     if (field.kind === "textarea" || field.kind === "rich") {
       return (

@@ -1,6 +1,6 @@
 // What each content collection looks like in the editor. Field names and limits follow the
 // API's schemas (packages/shared/src/content.ts).
-export type FieldKind = "text" | "textarea" | "rich" | "category" | "rating" | "price" | "date" | "email" | "url" | "toggle";
+export type FieldKind = "text" | "textarea" | "rich" | "category" | "rating" | "price" | "date" | "email" | "url" | "toggle" | "image";
 
 export interface Field {
   /** API field name; "socials.x" is nested. */
@@ -42,6 +42,7 @@ export const collections: Collection[] = [
       { name: "excerpt", label: "Short summary", kind: "textarea", max: 300 },
       { name: "content", label: "Post", kind: "rich", required: true, hint: "Start a new line for a new paragraph." },
       { name: "categoryId", label: "Category", kind: "category" },
+      { name: "coverImageId", label: "Cover picture", kind: "image" },
     ],
   },
   {
@@ -57,6 +58,7 @@ export const collections: Collection[] = [
       { name: "summary", label: "Short summary", kind: "textarea", max: 300 },
       { name: "description", label: "Full description", kind: "rich" },
       { name: "priceMinor", label: "Starting price (NGN)", kind: "price", hint: "Leave empty to show no price." },
+      { name: "imageId", label: "Picture", kind: "image" },
       { name: "isPublished", label: "Show on my site", kind: "toggle" },
     ],
   },
@@ -74,6 +76,7 @@ export const collections: Collection[] = [
       { name: "summary", label: "Short summary", kind: "textarea", max: 300 },
       { name: "content", label: "Story", kind: "rich" },
       { name: "categoryId", label: "Category", kind: "category" },
+      { name: "coverImageId", label: "Cover picture", kind: "image" },
       { name: "clientName", label: "Client", kind: "text", max: 120 },
       { name: "projectUrl", label: "Project link", kind: "url", hint: "Must start with https://" },
       { name: "completedAt", label: "Completed on", kind: "date" },
@@ -92,6 +95,7 @@ export const collections: Collection[] = [
     fields: [
       { name: "name", label: "Name", kind: "text", required: true, max: 80 },
       { name: "role", label: "Role", kind: "text", max: 80 },
+      { name: "photoId", label: "Photo", kind: "image" },
       { name: "bio", label: "Bio", kind: "textarea", max: 1000 },
       { name: "email", label: "Work email", kind: "email", hint: "Shown publicly." },
       { name: "socials.linkedin", label: "LinkedIn", kind: "url" },
@@ -114,6 +118,7 @@ export const collections: Collection[] = [
       { name: "company", label: "Company", kind: "text", max: 80 },
       { name: "quote", label: "What they said", kind: "textarea", required: true, max: 1000 },
       { name: "rating", label: "Rating", kind: "rating" },
+      { name: "avatarId", label: "Photo", kind: "image" },
       { name: "isPublished", label: "Show on my site", kind: "toggle" },
     ],
   },

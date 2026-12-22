@@ -15,17 +15,23 @@ A signed-in user describes a change in chat; the site draft changes and a previe
 
 ## What it can and cannot do
 
-Can: add, edit, show/hide and reorder sections; add pages, services and FAQs; change colours, fonts and contact details.
+Does straight away: add, edit, show/hide and reorder sections; add and rename pages; change colours, fonts, contact details and social links; add services, FAQs, testimonials, team members and draft blog posts; place an attached picture on a section or set it as the logo.
 
-Cannot: delete, publish, upload images, or touch billing, staff or domains. The prompt also forbids inventing testimonials, people, prices or contact details; that is an instruction to the model, not a guarantee.
+Only after the user presses a confirm button: publish or unpublish the site, publish a post, delete a section, page, service, FAQ or post. The server returns the step and the browser calls the API itself; the model cannot run it.
 
-Page, section, theme and contact edits stay in the draft until the site is published. Services and FAQs are records: they appear on the site at the next publish.
+Never: payments, billing, staff, domains, passwords or account changes.
+
+Pictures are uploaded by the browser through the media API (MEDIA-STORAGE.md), so storage must be configured. The model sees only the file name, not the picture.
+
+The prompt forbids inventing testimonials, people, prices or contact details; that is an instruction to the model, not a guarantee.
+
+Page, section, theme and contact edits stay in the draft until the site is published. Services, FAQs, testimonials and team members are records: they appear on the site at the next publish.
 
 ## Provider and privacy
 
 Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.
 
-Sent to Groq: the user's messages, page titles, the current page's section content, theme and contact details. This needs adding to the privacy policy and to TECH-STACK.md before launch.
+Sent to Groq: the user's messages, page titles, the current page's section content, theme, contact details, attached file names, and the titles of services, FAQs and posts. This needs adding to the privacy policy and to TECH-STACK.md before launch.
 
 ## Limits
 

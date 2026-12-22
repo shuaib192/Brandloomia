@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, Loader2, Monitor, Rocket, Smartphone, Sparkles } from "lucide-react";
+import { ArrowUp, Loader2, Monitor, Paperclip, Rocket, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui";
 import { PageHeader } from "@/components/dashboard/ui";
 import { toast } from "@/components/toast";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { IMAGE_ACCEPT, uploadImage } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 
 interface Message {
@@ -13,6 +14,7 @@ interface Message {
   content: string;
   changes?: string[];
   failed?: string[];
+  confirm?: { label: string; method: "POST" | "DELETE"; path: string }[];
 }
 
 const suggestions = [
@@ -28,6 +30,9 @@ export default function BuilderPage() {
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [mobile, setMobile] = useState(false);
+  const [images, setImages] = useState<{ id: string; name: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [done, setDone] = useState<string[]>([]);
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useRef("");
   const end = useRef<HTMLDivElement>(null);
@@ -68,18 +73,49 @@ export default function BuilderPage() {
       const res = await fetch("/dashboard/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, history, page: page.current }),
+        body: JSON.stringify({ message, history, page: page.current, images }),
       });
-      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string } };
+      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string }; confirm?: Message["confirm"] };
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed },
+        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed, confirm: body.confirm },
       ]);
-      if (body.changes?.length) frame.current?.contentWindow?.postMessage("preview:reload", window.location.origin);
+      if (body.changes?.length) redraw();
     } catch {
       setMessages((prev) => [...prev, { role: "assistant", content: "Can't reach the server. Check your connection and try again." }]);
     } finally {
       setBusy(false);
+    }
+  }
+
+  function redraw() {
+    frame.current?.contentWindow?.postMessage("preview:reload", window.location.origin);
+  }
+
+  async function attach(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const asset = await uploadImage(file);
+      setImages((prev) => [...prev, { id: asset.id, name: file.name }]);
+      toast("Picture added. Now say where to put it.");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : errorMessage(err), "error");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  /** Runs a risky step, as the user, only when they press its button. */
+  async function approve(key: string, step: NonNullable<Message["confirm"]>[number]) {
+    setDone((prev) => [...prev, key]);
+    try {
+      await apiFetch(step.path, { method: step.method, ...(step.path === "/site/publish" ? { body: { note: null } } : {}) });
+      toast("Done");
+      redraw();
+    } catch (err) {
+      setDone((prev) => prev.filter((item) => item !== key));
+      toast(errorMessage(err), "error");
     }
   }
 
@@ -139,6 +175,20 @@ export default function BuilderPage() {
                 {message.failed?.map((problem, i) => (
                   <p key={i} className="mt-1 text-xs text-red-300">✕ {problem}</p>
                 ))}
+                {message.confirm?.map((step, i) => (
+                  <Button
+                    key={i}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2 mr-2"
+                    disabled={done.includes(`${index}-${i}`)}
+                    onClick={() => void approve(`${index}-${i}`, step)}
+                  >
+                    {done.includes(`${index}-${i}`) ? "Done: " : "Confirm: "}
+                    {step.label}
+                  </Button>
+                ))}
               </div>
             ))}
             {busy ? (
@@ -148,7 +198,27 @@ export default function BuilderPage() {
             ) : null}
             <div ref={end} />
           </div>
+          {images.length > 0 ? (
+            <p className="truncate border-t border-white/[0.06] px-4 pt-2 text-xs text-muted">Pictures: {images.map((image) => image.name).join(", ")}</p>
+          ) : null}
           <form onSubmit={submit} className="flex gap-2 border-t border-white/[0.06] p-3">
+            <label
+              className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full border border-white/10 text-muted transition-colors hover:text-fg focus-within:ring-2 focus-within:ring-brand/60"
+              title="Attach a picture"
+            >
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
+              <input
+                type="file"
+                aria-label="Attach a picture"
+                accept={IMAGE_ACCEPT}
+                disabled={uploading}
+                className="sr-only"
+                onChange={(e) => {
+                  void attach(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
             <input
               aria-label="Your request"
               value={draft}
