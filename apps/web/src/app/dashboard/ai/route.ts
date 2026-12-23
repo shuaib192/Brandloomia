@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     return Response.json(await runBuilder(caller, businessName, message, turns(body?.history), typeof body?.page === "string" ? body.page : "", images(body?.images)));
   } catch (error) {
     if (error instanceof BuilderError) return fail(error.status, error.message);
-    console.error("ai builder failed", error instanceof Error ? error.name : error);
+    console.error("ai builder failed", error instanceof Error ? (error.stack ?? error.message) : error, error instanceof Error ? error.cause : "");
     return fail(502, "Something went wrong. Please try again.");
   }
 }
