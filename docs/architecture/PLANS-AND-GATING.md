@@ -59,7 +59,7 @@ entitlement = { planKey, planName, features, limits, status, expiresAt }
 
 **Decided 2026-12-10:** trials, not a free plan.
 
-- Every new business starts a trial at signup: a `trialing` membership (`source: trial`) on the plan the platform setting `billing.trialPlanKey` names, for that plan's `trialDays`. Demo: **Business, 30 days** (seed). Admins change it with `PUT /admin/trial-plan`; it must be an active plan with `trialDays` > 0, `null` turns trials off, and running trials keep their plan and end date. Code: `apps/api/src/lib/trial.ts`, called when the tenant is created.
+- Every new business starts a trial at signup: a `trialing` membership (`source: trial`) on the plan the platform setting `billing.trialPlanKey` names, for that plan's `trialDays`. Demo: **Business, 30 days** (seed). Admins change it with `PUT /admin/trial-plan`; it must be an active plan with `trialDays` > 0, `null` turns trials off, and running trials keep their plan and end date. Code: `apps/api/src/lib/trial.ts`, called when the tenant is created. A business an admin creates (`POST /admin/tenants`) also starts on the trial, unless the admin gives a `planKey`, which replaces the trial with an `active` membership (BILL-6).
 - The trial gives that paid plan's features and limits, so the owner sees what they'd buy.
 - Paying for the trial plan during the trial: the paid term starts when the trial ends. Paying for another plan: the trial ends now (PAYMENTS.md#implemented-platform-billing).
 - Reminders go out 7 days and 1 day before the end (`membership.reminders`). At the end, the sweep sets `expired`.
@@ -138,6 +138,8 @@ Nothing is ever deleted because of a plan change.
 |---|---|
 | Over a numeric limit after downgrade | Existing items stay and stay visible on the site; **creating** new ones is blocked until under the limit. |
 | Feature removed (e.g. `ecommerce`) | Module hidden from the public site and its dashboard area becomes read-only with an upgrade prompt. Data kept. |
+
+**E-commerce as implemented:** catalog, shipping and payout writes need `requireFeature('ecommerce')` (plus `products.manage`; payout is owner-only); reads stay open to members so a downgraded tenant can still see its data. Order and customer handling (`/orders`, `/customers`) is **not** gated on the feature, so paid orders can still be shipped after a downgrade. The storefront (`/storefront/*` catalog, cart, checkout) answers 404 unless the tenant has an entitlement, the `ecommerce` feature and a published site. Restoring an archived product counts toward `products` again.
 | `customDomain` removed | Custom domain stops being served (redirects to subdomain); `Domain` row kept so re-upgrading restores it. |
 | Membership `expired` (including a trial that ended unpaid) | No plan (`none`). The public site shows a neutral "temporarily unavailable" page; the dashboard stays accessible so the owner can pay. |
 

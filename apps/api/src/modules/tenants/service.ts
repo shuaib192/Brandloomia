@@ -22,6 +22,8 @@ export async function createTenantForOwner(
   input: CreateTenantInput,
   owner: { userId: string; ip?: string },
   rootDomain: string,
+  /** Who to record in the audit log when it isn't the owner (an admin creating it for them). */
+  auditActor?: { actorType: 'admin'; actorId: string; ip: string },
 ) {
   if (await tx.tenant.findUnique({ where: { slug: input.slug }, select: { id: true } })) {
     throw new AppError('CONFLICT', 'That address is already taken', {
@@ -54,13 +56,13 @@ export async function createTenantForOwner(
   await writeAuditLog(
     {
       action: 'tenant.created',
-      actorType: 'user',
-      actorId: owner.userId,
+      actorType: auditActor?.actorType ?? 'user',
+      actorId: auditActor?.actorId ?? owner.userId,
       tenantId: tenant.id,
       targetType: 'Tenant',
       targetId: tenant.id,
-      metadata: { slug: tenant.slug, trialPlanKey: trial?.planKey ?? null },
-      ...(owner.ip ? { ip: owner.ip } : {}),
+      metadata: { slug: tenant.slug, trialPlanKey: trial?.planKey ?? null, ownerId: owner.userId },
+      ...(auditActor ? { ip: auditActor.ip } : owner.ip ? { ip: owner.ip } : {}),
     },
     tx,
   );

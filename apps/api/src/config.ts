@@ -1,5 +1,6 @@
 import { StorageEnv } from '@brandloomia/shared';
 import { z } from 'zod';
+import { parseEncryptionKey } from './lib/secrets.js';
 
 const Env = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,10 +13,13 @@ const Env = z.object({
   ROOT_DOMAIN: z.string().min(1).default('localhost:3000'),
   // Dashboard origin used in email links. Default: http(s)://app.<ROOT_DOMAIN>.
   APP_URL: z.url().optional(),
-  // Platform Paystack account (ADR-0007), test key locally. Unset or empty: checkout and the
-  // webhook answer 503. Later also settable by admins (ADM-3, encrypted in PlatformSetting).
+  // Platform Paystack account (ADR-0007), test key locally. A key an admin saves (ADM-3,
+  // encrypted in PlatformSetting) wins over this one. Neither: checkout and the webhook answer 503.
   PAYSTACK_SECRET_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^sk_(test|live)_\w+$/, 'A Paystack secret key (sk_test_… or sk_live_…)').optional()),
   PAYSTACK_BASE_URL: z.url().default('https://api.paystack.co'),
+  // 32 random bytes, base64. Encrypts the admin-saved Paystack key (PAYMENTS.md rule 5).
+  // Required in staging/production; locally, without it admins just can't save keys.
+  ENCRYPTION_KEY: z.string().optional(),
   SENTRY_DSN: z.url().optional(),
   RELEASE: z.string().optional(),
 });
@@ -32,10 +36,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment:\n${errors.join('\n')}`);
   }
   const env = result.data;
+  const appEnv = env.APP_ENV ?? (env.NODE_ENV === 'production' ? 'production' : 'development');
+  if (appEnv !== 'development' && !parseEncryptionKey(env.ENCRYPTION_KEY)) {
+    throw new Error('Invalid environment:\nENCRYPTION_KEY must be 32 random bytes, base64 (openssl rand -base64 32)');
+  }
   return {
     ...env,
     ...storage.data,
-    APP_ENV: env.APP_ENV ?? (env.NODE_ENV === 'production' ? 'production' : 'development'),
+    APP_ENV: appEnv,
   };
 }
 

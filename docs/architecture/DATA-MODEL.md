@@ -97,6 +97,7 @@ Notes:
 - **Subcategories** are `Category` rows with `parentId` set (one level deep in v1). The plan limits count top-level and child categories separately.
 - **Draft vs live:** `Section` rows are the draft. Publishing writes `Site.liveSnapshot`, which public pages read (plus a `SiteVersion` row in v1.1). See [SITE-BUILDER.md](./SITE-BUILDER.md#draft-vs-live).
 - **Order items snapshot** the product name, variant, unit price and currency at purchase time, so editing a product later doesn't change old orders. Course purchases are orders too (`OrderItem.courseId`); paying creates the `CourseEnrollment`.
+- **`Order.cartId`** (nullable, `ON DELETE SET NULL`) links a storefront order to the cart it came from, so the verified payment can mark that cart `converted` (PAYMENTS.md#implemented-tenant-commerce).
 - **Payments:** one `Payment` pays for at most one order, booking or donation, or for none (an unmatched transfer, ADR-0007).
 - **Media references** (`coverImageId`, `photoId`, …) are plain `MediaAsset` ids without a foreign key, like the ids inside `Section.data`. Assets are soft-deleted with an undo window. Gallery join tables (`ProductImage`, `PortfolioImage`, `RoomTypeImage`) do have foreign keys.
 - **Translations (SITE-7, v1.1):** content tables have a `translations` JSON column holding `{ [locale]: fields }` for the one extra language.

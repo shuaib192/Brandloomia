@@ -47,6 +47,17 @@ export interface PaymentGateway {
 
 The gateway always uses the **platform** Paystack keys. They're admin-managed (ADM-3), stored encrypted in `PlatformSetting`, or taken from env. There are no tenant credentials.
 
+### Platform Paystack key (ADM-3)
+
+Implemented in `apps/api/src/payments/provider.ts` and `modules/admin/console-service.ts`.
+
+- `PUT /admin/payment-gateway { secretKey }` stores the secret key in `PlatformSetting` `paystack.secretKey` (`isSecret`, `valueEncrypted`, AES-256-GCM via `lib/secrets.ts`). It **wins over** `PAYSTACK_SECRET_KEY`. `DELETE` falls back to the env key. With neither, checkout and the webhook answer 503.
+- Responses show only the source (`admin`/`env`), `test`/`live` and the last 4 characters. The audit entry (`admin.gateway.updated`/`cleared`) holds the same, never the key.
+- The same key signs webhooks, so it must be the secret key of the account Paystack sends webhooks for.
+- Cached for 60 s per API instance; the instance that saved it switches at once.
+- `ENCRYPTION_KEY` is required in staging and production (the API won't start without a valid one). Locally it's optional: without it the admin can't save a key (503) and env is used. A saved key that can't be decrypted turns payments **off** (fail closed) rather than falling back to env.
+- Only the secret key is stored: we redirect to Paystack's hosted page, so no public key is needed.
+
 ---
 
 ## Platform billing flow
@@ -90,7 +101,7 @@ Webhook handling:
 
 **Membership on payment (Proposed):** paying for the plan you're on extends that membership from the later of now and its current end (paying early loses nothing, a trial on that plan becomes `active`). Paying for a different plan cancels the current membership and starts the new one now, with **no proration**.
 
-Not done yet: invoice **PDF** (BILL-4; the PDF library is still Proposed in TECH-STACK), starting **trials** (nothing creates a `trialing` membership yet; when and how trials start isn't specified), platform keys from **`PlatformSetting`** (ADM-3, admin console; today the key comes from `PAYSTACK_SECRET_KEY`), and cancelling stale pending invoices.
+Not done yet: invoice **PDF** (BILL-4; the PDF library is still Proposed in TECH-STACK) and cancelling stale pending invoices. Trials: see [PLANS-AND-GATING.md](./PLANS-AND-GATING.md#trials). Platform keys from `PlatformSetting`: see ADM-3 above.
 
 ### Bank transfer / offline payment
 
@@ -108,10 +119,13 @@ Before a tenant can sell, they add a settlement bank account:
 3. api: create the Paystack subaccount (business name, bank, account number,
    percentage_charge = Plan.commissionBps / 100)
    → store TenantPayoutAccount(status=verified, paystackSubaccountCode, verifiedAt)
-4. Changing the bank account updates the same subaccount; a plan change updates its percentage
+4. Changing the bank account updates the same subaccount (PUT /subaccount/:code)
 ```
 
-- Checkout returns **422** until the tenant's `TenantPayoutAccount` is `verified`. The storefront shows "This store isn't accepting payments yet"; the error code is added with the checkout module.
+- **Commission per sale (implemented):** the subaccount's `percentage_charge` is only a default. Every storefront checkout sends our commission explicitly as `transaction_charge = floor(totalMinor × Plan.commissionBps / 10000)` with `bearer: subaccount` (the tenant's share pays Paystack's fee). So a plan change takes effect on the next sale without updating the subaccount, and the subaccount percentage is **not** re-synced on plan change. *(Proposed: this replaces the earlier "a plan change updates its percentage"; confirm.)*
+
+- Checkout returns **422 `STORE_NOT_ACCEPTING_PAYMENTS`** until the tenant's `TenantPayoutAccount` is `verified`. The storefront shows "This store isn't accepting payments yet".
+- Endpoints (owner only, dashboard host): `GET /payout-account`, `GET /payout-account/banks` (cached 24 h), `POST /payout-account/resolve`, `PUT /payout-account`. A Paystack 4xx on resolve returns 400.
 - Only owners can view or change payout details (owner-only, AUTH.md). Write an `AuditLog` row on every change.
 - The dashboard shows the account number masked to its last 4 digits.
 
@@ -137,6 +151,15 @@ Before a tenant can sell, they add a settlement bank account:
    → if the stock check fails: mark the order `paid_needs_attention` and notify the tenant
    → enqueue order emails
 ```
+
+### Implemented: tenant commerce
+
+- **Cart** (`/storefront/cart*`): guest carts live in the `bl_cart` cookie (random token, stored as a SHA-256 hash, 30 days). Every read re-prices from the catalog; lines that can no longer be bought carry `problem: unavailable | insufficient_stock`. Adding more than the tracked stock is **422 `OUT_OF_STOCK`**. Nothing is reserved.
+- **Checkout** (`POST /storefront/checkout`, 201): payout account must be verified; unavailable lines → 422 `BUSINESS_RULE`; short stock → 422 `OUT_OF_STOCK` with `details.items`; physical items need an address covered by the chosen shipping method's zone (400). Creates `Order(pending)` with its items, an `OrderEvent(created)` and `Order.cartId`, then initializes the split payment (subaccount, `transaction_charge`, `bearer: subaccount`, callback `https://<store host>/checkout/complete?reference=…`). If Paystack is unreachable the order is cancelled and the API answers 503.
+- **Order numbers** are per tenant, from 1001, allocated under a transaction-scoped advisory lock.
+- **Webhook → `fulfilOrder`**: locks the order row; a re-delivery or a second charge for a paid order does nothing (`already-paid`); a failed charge adds a `payment_failed` event; an amount or currency mismatch fulfils nothing and writes the `shop.payment.mismatch` audit alert. Otherwise, in one transaction: `Payment` (commission and tenant share from Paystack's `fees_split` when present, else recomputed), stock taken all-or-nothing under `FOR UPDATE` row locks in a fixed order, status `paid` (or `paid_needs_attention` when stock ran out or the order had been cancelled), the cart marked `converted`, and audit `shop.order.paid`. After commit: customer and owner emails, product page revalidation, and an owner warning when the month's orders pass the plan's `ordersPerMonth` (orders are never refused for it).
+- **Shopper view** (`GET /storefront/orders/:reference`, `GET /storefront/account/orders`) shows `paid_needs_attention` as `paid`.
+- **Not built yet:** refunds, settlements sync, coupons, and cleanup of stale pending orders and abandoned carts.
 
 ### Payment rows
 

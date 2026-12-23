@@ -1,6 +1,22 @@
 import { z } from 'zod';
 
 export {
+  AdminCreateTenantInput,
+  AdminTenantDetail,
+  AdminTenantList,
+  AdminTenantListQuery,
+  AuditLogList,
+  AuditLogQuery,
+  EmailFailureList,
+  EmailFailureQuery,
+  FlagWords,
+  FlagWordsResponse,
+  JobIdParams,
+  MarketingSeo,
+  PaymentGatewayStatus,
+  PlatformStats,
+  SetPaymentGatewayInput,
+  SetTenantStatusInput,
   AdminListResponse,
   AdminLoginInput,
   AdminPlan,

@@ -226,8 +226,11 @@ describe('what never activates a plan (PAYMENTS.md rules)', () => {
     expect((await webhook(unknown)).json<{ outcome: string }>().outcome).toBe('unknown-reference');
     const other = JSON.stringify({ event: 'transfer.success', data: { reference: `x-${uniqueSlug()}` } });
     expect((await webhook(other)).json<{ outcome: string }>().outcome).toBe('unhandled-event');
-    const order = JSON.stringify({ event: 'charge.success', data: { reference: `BL-ORD-${uniqueSlug()}` } });
-    expect((await webhook(order)).json<{ outcome: string }>().outcome).toBe('unhandled-reference');
+    // Store orders are handled (commerce.int.test.ts); an order we never created is ignored.
+    const order = JSON.stringify({ event: 'charge.success', data: { reference: 'BL-ORD-00000000-0000-0000-0000-000000000000' } });
+    expect((await webhook(order)).json<{ outcome: string }>().outcome).toBe('unknown-reference');
+    const booking = JSON.stringify({ event: 'charge.success', data: { reference: `BL-BKG-${uniqueSlug()}` } });
+    expect((await webhook(booking)).json<{ outcome: string }>().outcome).toBe('unhandled-reference');
     expect((await webhook('not json')).statusCode).toBe(400);
   });
 });

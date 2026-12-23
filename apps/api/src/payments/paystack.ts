@@ -18,11 +18,28 @@ const VerifyData = z.object({
   channel: z.string().nullable().optional(),
   fees: z.number().int().nullable().optional(),
   paid_at: z.string().nullable().optional(),
+  // Split payments: Paystack's breakdown of who got what.
+  fees_split: z
+    .object({ integration: z.number().int().optional(), subaccount: z.number().int().optional() })
+    .nullable()
+    .optional(),
 });
+const BankData = z.array(z.object({ name: z.string(), code: z.string(), active: z.boolean().optional() }));
+const ResolveData = z.object({ account_name: z.string() });
+const SubaccountData = z.object({ subaccount_code: z.string() });
 const WebhookBody = z.object({ event: z.string(), data: z.record(z.string(), z.unknown()).default({}) });
 
 /** Fields kept from a webhook's `data` when storing it: no card, customer or authorization details. */
 const SAFE_DATA_KEYS = ['id', 'reference', 'status', 'amount', 'currency', 'channel', 'fees', 'paid_at', 'created_at', 'gateway_response', 'domain', 'subaccount'];
+
+function subaccountBody(input: { businessName: string; bankCode: string; accountNumber: string; percentageCharge: number }) {
+  return {
+    business_name: input.businessName,
+    settlement_bank: input.bankCode,
+    account_number: input.accountNumber,
+    percentage_charge: input.percentageCharge,
+  };
+}
 
 export function createPaystackGateway(options: { secretKey: string; baseUrl?: string }): PaymentGateway {
   const baseUrl = (options.baseUrl ?? 'https://api.paystack.co').replace(/\/$/, '');
@@ -63,6 +80,8 @@ export function createPaystackGateway(options: { secretKey: string; baseUrl?: st
             callback_url: input.callbackUrl,
             metadata: input.metadata,
             ...(input.subaccount ? { subaccount: input.subaccount } : {}),
+            ...(input.transactionChargeMinor !== undefined ? { transaction_charge: input.transactionChargeMinor } : {}),
+            ...(input.bearer ? { bearer: input.bearer } : {}),
           }),
         },
         InitializeData,
@@ -81,7 +100,29 @@ export function createPaystackGateway(options: { secretKey: string; baseUrl?: st
         channel: toChannel(data.channel),
         feesMinor: data.fees ?? 0,
         paidAt: data.paid_at ? new Date(data.paid_at) : null,
+        commissionMinor: data.fees_split?.integration ?? null,
+        subaccountMinor: data.fees_split?.subaccount ?? null,
       };
+    },
+
+    async listBanks(currency) {
+      const banks = await call(`/bank?currency=${encodeURIComponent(currency)}&perPage=200`, { method: 'GET' }, BankData);
+      return banks.filter((b) => b.active !== false).map((b) => ({ name: b.name, code: b.code }));
+    },
+
+    async resolveAccount(bankCode, accountNumber) {
+      const query = `account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`;
+      const data = await call(`/bank/resolve?${query}`, { method: 'GET' }, ResolveData);
+      return { accountName: data.account_name };
+    },
+
+    async createSubaccount(input) {
+      const data = await call('/subaccount', { method: 'POST', body: JSON.stringify(subaccountBody(input)) }, SubaccountData);
+      return { subaccountCode: data.subaccount_code };
+    },
+
+    async updateSubaccount(code, input) {
+      await call(`/subaccount/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(subaccountBody(input)) }, z.unknown());
     },
 
     verifyWebhook(signature, rawBody) {

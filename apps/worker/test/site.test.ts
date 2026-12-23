@@ -19,6 +19,14 @@ describe('site.revalidate', () => {
     expect(revalidate.mock.calls).toEqual([[[`tenant:${tenantId}`]], [[`tenant:${tenantId}:posts`, `tenant:${tenantId}:post:${postId}`]]]);
   });
 
+  it('drops product pages and the product lists after a product change or a sale', async () => {
+    const revalidate = vi.fn(async () => undefined);
+    const tenantId = randomUUID();
+    const [a, b] = [randomUUID(), randomUUID()];
+    await siteRevalidate({ tenantId, productIds: [a, b] }, ctx(revalidate));
+    expect(revalidate.mock.calls).toEqual([[[`tenant:${tenantId}:products`, `tenant:${tenantId}:product:${a}`, `tenant:${tenantId}:product:${b}`]]]);
+  });
+
   it('is skipped when web is not configured, and fails (to retry) when web errors', async () => {
     await expect(siteRevalidate({ tenantId: randomUUID() }, ctx(null))).resolves.toBeUndefined();
     const failing = vi.fn(async () => {
