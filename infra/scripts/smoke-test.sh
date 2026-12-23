@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # CI only: starts the production setup with freshly built images and uses it like a customer.
 # Usage: smoke-test.sh <empty dir> (images already built as $IMAGE_PREFIX-*:$RELEASE)
+# PROXY=nginx tests the shared-server setup, next to another website and another "brandloomia" project.
 set -euo pipefail
-src=$(cd "$(dirname "$0")/.." && pwd); dir=$1; domain=brandloomia.test
+src=$(cd "$(dirname "$0")/.." && pwd); dir=$1; domain=brandloomia.example.test
 mkdir -p "$dir" && cp -r "$src"/. "$dir" && cd "$dir"
 scripts/init-env.sh "$domain" test@example.com
 age-keygen -o "$dir/key.txt" 2> /dev/null
@@ -13,6 +14,16 @@ BACKUP_AGE_PUBLIC_KEY=$(age-keygen -y "$dir/key.txt")
 BACKUP_REMOTE=$dir/backups
 EOF
 trap '[ $? -eq 0 ] || docker compose logs --tail 60 caddy web api worker' EXIT
+if [ "${PROXY:-caddy}" = nginx ]; then
+  echo COMPOSE_FILE=docker-compose.yml:docker-compose.nginx.yml >> .env
+  mkdir -p "$dir/other/brandloomia" "$dir/cert"
+  printf 'services:\n  redis:\n    image: redis:8\n' > "$dir/other/brandloomia/compose.yml"
+  docker compose --env-file /dev/null -f "$dir/other/brandloomia/compose.yml" up -d
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$domain" -keyout "$dir/cert/privkey.pem" -out "$dir/cert/fullchain.pem" 2> /dev/null
+  printf 'server { listen 443 ssl; listen [::]:443 ssl; server_name other.test; ssl_certificate %s/cert/fullchain.pem; ssl_certificate_key %s/cert/privkey.pem; return 200 "other site"; }\n' "$dir" "$dir" | sudo tee /etc/nginx/sites-enabled/other > /dev/null
+  sudo systemctl restart nginx
+  sudo scripts/setup-nginx.sh "$domain" "$dir/cert"
+fi
 SKIP_PULL=1 scripts/deploy.sh "$RELEASE"
 
 app="https://app.$domain"
@@ -50,6 +61,13 @@ is "old address redirects" "$(web -o /dev/null -w '%{http_code} %{redirect_url}'
 is "new address works" "$(code "https://ada-cakes.$domain/about")" 200
 is "session cookie is secure" "$(grep -c 'bl_session' jar)-$(awk '/bl_session/ {print $4}' jar)" "1-TRUE"
 sleep 5; docker compose logs worker | has "worker handled the signup email" "email (console provider"
+
+if [ "${PROXY:-caddy}" = nginx ]; then
+  web "https://other.test/" | has "the other website still works" "other site"
+  web "https://unknown.test/" | has "unknown addresses still go to the other website" "other site"
+  docker ps --format '{{.Names}}' | has "the other brandloomia project still runs" "brandloomia-redis-1"
+  is "app ports are private" "$(docker ps --format '{{.Ports}}' | grep -cE '(0\.0\.0\.0|\[::\]):' || true)" 0
+fi
 
 scripts/backup.sh
 restored=$(scripts/restore.sh "$dir"/backups/*.age "$dir/key.txt" | awk '/Restored into/ {print $3}')

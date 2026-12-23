@@ -1,6 +1,8 @@
 # Production (docs/operations/DEPLOYMENT.md). Lives in /srv/brandloomia next to .env.
 # Only Caddy publishes ports: Docker's port rules bypass the firewall.
-name: brandloomia
+# Not plain "brandloomia": another Compose folder of that name on the same server would share the project,
+# and --remove-orphans would delete its containers.
+name: brandloomia-app
 
 x-app: &app
   restart: unless-stopped

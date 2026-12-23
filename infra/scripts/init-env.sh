@@ -13,6 +13,8 @@ ROOT_DOMAIN=$1
 ACME_EMAIL=$2
 IMAGE_PREFIX=ghcr.io/shuaib192/brandloomia
 RELEASE=none
+# Only on a server where nginx already serves other websites:
+# COMPOSE_FILE=docker-compose.yml:docker-compose.nginx.yml
 
 # Made for you. Don't change these after the first start.
 POSTGRES_SUPERUSER_PASSWORD=$(hex)

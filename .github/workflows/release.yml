@@ -26,12 +26,15 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   server-test:
+    strategy:
+      matrix:
+        proxy: [caddy, nginx] # an empty server, and one shared with other websites
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
-      - run: sudo apt-get update && sudo apt-get install -y age rclone
+      - run: sudo apt-get update && sudo apt-get install -y age rclone nginx && sudo systemctl stop nginx
       - name: Check the scripts and web server settings
         run: |
           shellcheck infra/scripts/*.sh infra/docker/postgres-init-prod/*.sh
@@ -40,12 +43,14 @@ jobs:
             "$IMAGE_PREFIX-caddy:$RELEASE" caddy validate --config /etc/caddy/Caddyfile
       - name: Build images
         run: |
-          build() { docker build -f infra/docker/Dockerfile --target "$1" --build-arg ROOT_DOMAIN=brandloomia.test -t "$IMAGE_PREFIX-$1:$RELEASE" .; }
+          build() { docker build -f infra/docker/Dockerfile --target "$1" --build-arg ROOT_DOMAIN=brandloomia.example.test -t "$IMAGE_PREFIX-$1:$RELEASE" .; }
           build tools # the others reuse its layers
           build api & build worker & build web &
           for job in $(jobs -p); do wait "$job"; done
           docker images --format '{{.Repository}} {{.Size}}' | grep brandloomia
       - name: Use it like a customer
+        env:
+          PROXY: ${{ matrix.proxy }}
         run: infra/scripts/smoke-test.sh "$RUNNER_TEMP/srv"
 
   publish:

@@ -52,6 +52,16 @@ Then sign up as a real customer: get the email, upload a picture, use the AI bui
 
 > The `deploy` user is in the `docker` group, which is as powerful as root. Guard its key.
 
+### Shared server
+
+When nginx already serves other websites on the machine, don't run `setup-server.sh`. nginx stays in front and Caddy stays off. Instead of steps 2 and 3:
+
+1. As root: `usermod -aG docker deploy` and `install -d -o deploy -g deploy /srv/brandloomia`.
+2. Copy `infra/` over, run `init-env.sh`, and in `.env` switch on `COMPOSE_FILE=docker-compose.yml:docker-compose.nginx.yml`.
+3. As root: `scripts/wildcard-cert.sh <domain> <email>` (shows two TXT records to add; lasts 90 days and is renewed by hand), then `scripts/setup-nginx.sh <domain>`. If nginx refuses the settings they are taken out again.
+
+The Compose project is called `brandloomia-app` so it never mixes with an older `brandloomia` one.
+
 ---
 
 ## 3. What is where
@@ -61,10 +71,11 @@ Then sign up as a real customer: get the email, upload a picture, use the AI bui
 | `infra/docker/Dockerfile` | All app images: `api`, `worker`, `web`, `tools` (migrations, seed, first admin) |
 | `infra/docker-compose.yml` | The whole server. Each service gets only the settings it needs |
 | `infra/caddy/` | HTTPS and routing, with the Cloudflare DNS plugin |
+| `infra/nginx/`, `infra/docker-compose.nginx.yml` | The same behind an nginx shared with other websites |
 | `infra/docker/postgres-init-prod/` | Database roles, created on first start |
 | `infra/scripts/` | `setup-server`, `init-env`, `deploy`, `backup`, `restore`, `smoke-test` (CI) |
 
-Only Caddy publishes ports. The web image has the domain and API address built in, so it belongs to one domain. The admin app is not deployed yet (placeholder only) and custom domains (TEN-4) are not served.
+Only Caddy publishes ports; on a shared server, web and the API listen on 127.0.0.1 only. The web image has the domain and API address built in, so it belongs to one domain. The admin app is not deployed yet (placeholder only) and custom domains (TEN-4) are not served.
 
 ---
 

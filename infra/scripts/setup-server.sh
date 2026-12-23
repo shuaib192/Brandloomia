@@ -5,7 +5,7 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
 [ -s /root/.ssh/authorized_keys ] || { echo "No SSH key found in /root/.ssh/authorized_keys. Add yours first, or you would be locked out."; exit 1; }
 if ss -Hltn 'sport = :80 or sport = :443' | grep -q .; then
-  echo "Something already uses port 80 or 443 (another website?). Stop here and check before going on:"; ss -ltnp 'sport = :80 or sport = :443'; exit 1
+  echo "Something already uses port 80 or 443 (another website?). This script is for an empty server; see \"Shared server\" in DEPLOYMENT.md. In use by:"; ss -ltnp 'sport = :80 or sport = :443'; exit 1
 fi
 
 export DEBIAN_FRONTEND=noninteractive

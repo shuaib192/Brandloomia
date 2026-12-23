@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 previous=$(grep -E '^RELEASE=' .env | cut -d= -f2-)
 export RELEASE="$1"
 
-[ "${SKIP_PULL:-}" ] || docker compose --profile tools pull --quiet caddy web api worker tools
+[ "${SKIP_PULL:-}" ] || docker compose --profile tools pull --quiet
 docker compose up -d --wait postgres redis
 docker compose run --rm tools pnpm db:migrate
 docker compose run --rm tools pnpm --filter @brandloomia/db check-rls
