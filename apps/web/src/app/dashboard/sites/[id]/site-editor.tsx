@@ -144,7 +144,7 @@ function ToggleRow({
 
 export function SiteEditor() {
   const router = useRouter();
-  const { me } = useAuth();
+  const { me, refresh } = useAuth();
   const tenant = me.tenants.find((item) => item.id === me.activeTenantId) ?? me.tenants[0];
   const brandName = tenant?.name ?? "";
   const [site, setSite] = useState<SiteResponse | null>(null);
@@ -310,6 +310,8 @@ export function SiteEditor() {
       setDraft(draftOf(updated));
       setDirty(false);
       toast("Site settings saved", "success");
+      // The workspace label shows the website name.
+      refresh().catch(() => {});
     } catch (error) {
       handleError(error);
     } finally {
@@ -731,7 +733,7 @@ export function SiteEditor() {
                 </div>
 
                 <div className="border-t border-white/[0.06] pt-4">
-                  <Field label="Website name">
+                  <Field label="Website name" hint="Also used in emails and your dashboard. Your web address stays the same.">
                     <input
                       className={inputClass}
                       value={draft.settings.name ?? ""}

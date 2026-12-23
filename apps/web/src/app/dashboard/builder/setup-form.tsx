@@ -26,8 +26,8 @@ function request({ business, sells, location, phone, hours }: Answers): string {
     .join(" ");
 }
 
-export function SetupForm({ disabled, onSubmit }: { disabled: boolean; onSubmit: (message: string) => void }) {
-  const [answers, setAnswers] = useState<Answers>({ business: "", sells: "", location: "", phone: "", hours: "" });
+export function SetupForm({ name, disabled, onSubmit }: { name: string; disabled: boolean; onSubmit: (message: string) => void }) {
+  const [answers, setAnswers] = useState<Answers>({ business: name, sells: "", location: "", phone: "", hours: "" });
 
   function submit(event: FormEvent) {
     event.preventDefault();

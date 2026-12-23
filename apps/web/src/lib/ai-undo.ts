@@ -72,7 +72,12 @@ export function undoSteps(before: Draft, after: Draft): UndoStep[] {
     for (const record of after.records[index] ?? []) {
       const was = before.records[index]?.find((item) => item.id === record.id);
       if (!was) steps.push({ method: "DELETE", path: `${path}/${record.id}` });
-      else if (was.isPublished !== record.isPublished) steps.push({ method: "PATCH", path: `${path}/${record.id}`, body: { isPublished: was.isPublished } });
+      else {
+        const body = Object.fromEntries(
+          ["name", "summary", "question", "answer", "isPublished"].filter((key) => key in was && !same(was[key], record[key])).map((key) => [key, was[key]]),
+        );
+        if (Object.keys(body).length > 0) steps.push({ method: "PATCH", path: `${path}/${record.id}`, body });
+      }
     }
   });
 

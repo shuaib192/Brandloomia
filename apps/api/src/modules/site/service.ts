@@ -14,9 +14,11 @@ import {
   type UpdateSiteInput,
 } from '@brandloomia/shared';
 import { z } from 'zod';
+import { writeAuditLog } from '../../lib/audit.js';
 import type { ServiceContext } from '../../lib/context.js';
 import { AppError } from '../../lib/errors.js';
 import { countUsage } from '../../lib/plan-limits.js';
+import { invalidateHostCache } from '../../lib/tenant-resolver.js';
 import { assertReferences, json, NOT_FOUND, type Tx } from './helpers.js';
 
 const SITE_SELECT = {
@@ -39,37 +41,59 @@ interface SiteRow {
   updatedAt: Date;
 }
 
-function toSiteResponse(site: SiteRow, onboardingCompletedAt: Date | null): SiteResponse {
+interface TenantFacts {
+  name: string;
+  onboardingCompletedAt: Date | null;
+}
+
+function toSiteResponse(site: SiteRow, tenant: TenantFacts): SiteResponse {
+  const settings = SiteSettings.catch(SiteSettings.parse({})).parse(site.settings ?? {});
   return {
     id: site.id,
     templateKey: TemplateKey.catch('classic').parse(site.templateKey),
     status: site.status,
     // Stored JSON was validated on write; parsing fills defaults for keys added since.
     theme: SiteTheme.catch(SiteTheme.parse({})).parse(site.theme ?? {}),
-    settings: SiteSettings.catch(SiteSettings.parse({})).parse(site.settings ?? {}),
+    // Always filled in, so clients never need the signup name as a fallback.
+    settings: { ...settings, name: settings.name ?? tenant.name },
     publishedAt: site.publishedAt?.toISOString() ?? null,
-    onboardingCompleted: onboardingCompletedAt !== null,
+    onboardingCompleted: tenant.onboardingCompletedAt !== null,
     updatedAt: site.updatedAt.toISOString(),
   };
 }
 
-async function onboardingCompletedAt(tenantId: string): Promise<Date | null> {
-  const tenant = await getPrisma().tenant.findUnique({ where: { id: tenantId }, select: { onboardingCompletedAt: true } });
-  return tenant?.onboardingCompletedAt ?? null;
+async function tenantFacts(tenantId: string): Promise<TenantFacts> {
+  return getPrisma().tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true, onboardingCompletedAt: true } });
 }
 
 export async function getSite(ctx: ServiceContext): Promise<SiteResponse> {
   const site = await ctx.db.site.findFirst({ select: SITE_SELECT });
   if (!site) throw NOT_FOUND();
-  return toSiteResponse(site, await onboardingCompletedAt(ctx.tenant.id));
+  return toSiteResponse(site, await tenantFacts(ctx.tenant.id));
 }
 
-/** SITE-1/SITE-4. Switching template keeps every page and section: only rendering changes. */
+/**
+ * SITE-1/SITE-4. Switching template keeps every page and section: only rendering changes.
+ * A new website name also becomes the business name, so emails, invitations, the dashboard and
+ * the "coming soon" page follow it. The live site keeps its old name until the next publish.
+ */
 export async function updateSite(ctx: ServiceContext, input: UpdateSiteInput): Promise<SiteResponse> {
+  const name = input.settings?.name;
+  let renamed = false;
   const site = await withTenantTransaction(ctx.tenant.id, async (tx) => {
     const existing = await tx.site.findFirst({ select: { id: true } });
     if (!existing) throw NOT_FOUND();
     if (input.theme) await assertReferences(tx, themeRefs(input.theme), 'theme');
+    if (name) {
+      const { count } = await tx.tenant.updateMany({ where: { id: ctx.tenant.id, name: { not: name } }, data: { name } });
+      renamed = count > 0;
+      if (renamed) {
+        await writeAuditLog(
+          { action: 'tenant.renamed', actorType: 'user', actorId: ctx.user?.id ?? null, tenantId: ctx.tenant.id, targetType: 'Tenant', targetId: ctx.tenant.id },
+          tx,
+        );
+      }
+    }
     return tx.site.update({
       where: { id: existing.id },
       data: {
@@ -80,7 +104,8 @@ export async function updateSite(ctx: ServiceContext, input: UpdateSiteInput): P
       select: SITE_SELECT,
     });
   });
-  return toSiteResponse(site, await onboardingCompletedAt(ctx.tenant.id));
+  if (renamed) invalidateHostCache();
+  return toSiteResponse(site, await tenantFacts(ctx.tenant.id));
 }
 
 /** The favicon is a bare media id; give it the `mediaId` key assertReferences looks for. */
@@ -117,9 +142,9 @@ export async function completeOnboarding(ctx: ServiceContext, input: OnboardingI
     });
     if ((await tx.page.count()) === 0) await createStarterPages(tx, ctx, existing.id, input.templateKey, tenant.name);
     await tx.tenant.update({ where: { id: ctx.tenant.id }, data: { onboardingCompletedAt: new Date() } });
-    return updated;
+    return { updated, tenant: { name: tenant.name, onboardingCompletedAt: new Date() } };
   });
-  return toSiteResponse(site, new Date());
+  return toSiteResponse(site.updated, site.tenant);
 }
 
 async function createStarterPages(tx: Tx, ctx: ServiceContext, site: string, template: TemplateKey, businessName: string) {

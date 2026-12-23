@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, Loader2, Monitor, Paperclip, Rocket, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui";
 import { PageHeader } from "@/components/dashboard/ui";
+import { useAuth } from "@/components/auth-provider";
 import { toast } from "@/components/toast";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { IMAGE_ACCEPT, uploadImage } from "@/lib/upload";
@@ -42,6 +43,7 @@ function restore(key: string): { messages: Message[]; images: { id: string; name
 }
 
 export default function BuilderPage() {
+  const { me, refresh } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,8 @@ export default function BuilderPage() {
   const [uploading, setUploading] = useState(false);
   const [done, setDone] = useState<string[]>([]);
   const [storageKey, setStorageKey] = useState("");
+  const tenant = me.tenants.find((item) => item.id === me.activeTenantId);
+  const chatKey = `builder-chat:${me.user.id}:${tenant?.slug ?? ""}`;
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useRef("");
   const end = useRef<HTMLDivElement>(null);
@@ -77,16 +81,15 @@ export default function BuilderPage() {
   }, []);
 
   useEffect(() => {
-    apiFetch<{ user: { id: string }; tenants: { slug: string }[] }>("/auth/me")
-      .then((me) => {
-        const key = `builder-chat:${me.user.id}:${me.tenants[0]?.slug ?? ""}`;
-        const saved = restore(key);
-        setMessages((now) => (now.length ? now : saved.messages));
-        setImages((now) => (now.length ? now : saved.images));
-        setStorageKey(key);
-      })
-      .catch(() => {});
-  }, []);
+    // Read after the first paint: the server can't see this browser's storage.
+    const timer = setTimeout(() => {
+      const saved = restore(chatKey);
+      setMessages((now) => (now.length ? now : saved.messages));
+      setImages((now) => (now.length ? now : saved.images));
+      setStorageKey(chatKey);
+    });
+    return () => clearTimeout(timer);
+  }, [chatKey]);
 
   useEffect(() => {
     if (!storageKey) return;
@@ -129,6 +132,8 @@ export default function BuilderPage() {
   }
 
   function redraw() {
+    // The workspace label shows the website name, which a message can change.
+    refresh().catch(() => {});
     frame.current?.contentWindow?.postMessage("preview:reload", window.location.origin);
   }
 
@@ -207,7 +212,7 @@ export default function BuilderPage() {
           <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
             {messages.length === 0 ? (
               <div className="space-y-3 text-center">
-                <SetupForm disabled={busy} onSubmit={(message) => void send(message)} />
+                <SetupForm name={tenant?.name ?? ""} disabled={busy} onSubmit={(message) => void send(message)} />
                 <p className="pt-1 text-sm text-muted">Or just say what to change</p>
                 <div className="flex flex-col gap-2">
                   {suggestions.map((suggestion) => (

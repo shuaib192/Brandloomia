@@ -94,7 +94,7 @@ Allowed nodes: `paragraph`, `heading` (levels 2–4; the template owns `h1`), `b
 
 `Site.theme` (`SiteTheme`, SITE-4): `primaryColor`, `secondaryColor` (`#RRGGBB`), `headingFont`, `bodyFont`, `logo` (`ImageRef`), `faviconMediaId`. Fonts come from a curated list (**Proposed**): Inter, DM Sans, Poppins, Montserrat, Open Sans, Lato, Playfair Display, Lora, Merriweather.
 
-`Site.settings` (`SiteSettings`): contact details (email, phone, WhatsApp, address) and social links (`https:` only). The contact section, footer and JSON-LD read them.
+`Site.settings` (`SiteSettings`): website name (`name`; saving it also updates `Tenant.name`, audited as `tenant.renamed`, and it defaults to `Tenant.name`), contact details (email, phone, WhatsApp, address) and social links (`https:` only). The contact section, footer and JSON-LD read them.
 
 ## Pages, sections and menus
 

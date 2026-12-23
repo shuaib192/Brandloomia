@@ -2,6 +2,7 @@
 // The model never touches the database: it proposes actions, and each one goes through the public
 // API with the signed-in user's own session, so permissions, plan limits and validation still apply.
 import { CONTENT_PROMPT, FULL_BUILD, replaceText, siteActions } from "@/lib/ai-full-site";
+import { readPrices, withPrice, type Price } from "@/lib/ai-prices";
 import { readDraft, undoSteps, type UndoStep } from "@/lib/ai-undo";
 import { richTextToText, textToRichText } from "@/lib/rich-text";
 
@@ -316,7 +317,7 @@ async function askModel(system: string, turns: ChatTurn[], maxTokens: number): P
   };
 }
 
-type Item = { id: string; name?: string; question?: string; title?: string };
+type Item = { id: string; name?: string; summary?: string | null; question?: string; title?: string };
 
 /** The model sometimes invents a picture. A real one is a UUID by now, so drop anything else. */
 function dropInvented(value: unknown): unknown {
@@ -357,12 +358,22 @@ function newSection(type: unknown, data: Json, contactPageId: string | undefined
   return next;
 }
 
+const ASK_PRICES = "Happy to show your prices. What do you sell and how much is each? For example: Cake 5000, Small chops 2000.";
+
+/** The model sometimes files a price as a question; turn that back into a price. */
+function priceQuestion(action: Json): Price[] | null {
+  if (action.type !== "add_faq") return null;
+  const subject = /(?:prices? (?:of|for)|costs? of|how much (?:is|are|does|do|for))\s+(?:your |the |an? )?(.+?)(?:\s+costs?)?\s*\?*$/i.exec(text(action.question, 200))?.[1];
+  const amount = /(?:₦|\$|£|€|\bn)?\d[\d,]*k?\b/i.exec(text(action.answer, 400))?.[0];
+  return subject && amount ? readPrices(`${subject} ${amount}`, true) : null;
+}
+
 /** Requests with nothing to act on are answered with a question, without spending an AI call. */
 function needsMore(message: string): string | null {
   if (/^\s*(please |abeg )?(change|edit|fix|do|update)( am| it| that| this| the last( one)?)?( one)?[.!?]*\s*$/i.test(message))
     return "Sure. Which part, and what should it say or look like?";
-  if (/\bpric(e|es|ing)\b/i.test(message) && !/\d/.test(message) && !FULL_BUILD.test(message))
-    return "Happy to show your prices. What do you sell and how much is each? For example: Cake 5000, Small chops 2000.";
+  if (/\bpric(e|es|ing)\b/i.test(message) && !/\d/.test(message) && !FULL_BUILD.test(message) && !/\b(remove|hide|delete|take|comot|don'?t|no|without|page|move|rename)\b/i.test(message))
+    return ASK_PRICES;
   return null;
 }
 
@@ -448,7 +459,11 @@ export async function runBuilder(
   const turns: ChatTurn[] = [...history, { role: "user", content: message }];
   const maxTokens = rebuild ? 4500 : 1800;
   let answer: { reply: string; actions: Json[] };
-  if (FULL_BUILD.test(message)) {
+  const lastReply = history.at(-1);
+  const prices = FULL_BUILD.test(message) ? null : readPrices(message, lastReply?.role === "assistant" && lastReply.content === ASK_PRICES);
+  if (prices) {
+    answer = { reply: `${prices.length === 1 ? "I set that price" : "I set your prices"}. Check the preview, then publish.`, actions: [{ type: "set_prices", items: prices }] };
+  } else if (FULL_BUILD.test(message)) {
     const content = await askJson(`${CONTENT_PROMPT}\nUse the business name they give; if they give none it is "${siteName}".`, turns.slice(-3), 2500);
     if (!isJson(content)) throw new BuilderError(502, "The AI sent an answer I couldn't read. Try again.");
     const plan = siteActions(content, {
@@ -460,7 +475,12 @@ export async function runBuilder(
   } else {
     answer = await askModel(system, turns, maxTokens);
   }
-  const actions = answer.actions.filter((action) => allowed(action, message));
+  const actions = answer.actions
+    .map((action): Json => {
+      const found = /\b(faq|question)/i.test(message) ? null : priceQuestion(action);
+      return found ? { type: "set_prices", items: found } : action;
+    })
+    .filter((action) => allowed(action, message));
   const get = <T>(path: string) => call<T>(caller, path);
   const before = actions.length > 0 ? await readDraft(get) : null;
   const changes: string[] = [];
@@ -683,6 +703,40 @@ export async function runBuilder(
           const contact = { ...(isJson(site.settings.contact) ? site.settings.contact : {}), ...Object.fromEntries(picked.map((key) => [key, action[key]])) };
           site.settings = { ...site.settings, contact };
           await call(caller, "/site", "PATCH", { settings: site.settings });
+          break;
+        }
+        case "set_prices": {
+          const items = action.items as Price[];
+          label = `Set the price of ${items.map((item) => `${item.name} (${item.price})`).join(", ")}`;
+          const plain = (value: unknown) => text(value, 120).trim().toLowerCase();
+          const blocks = everySection.filter((item) => item.visible && item.type === "services");
+          const block = blocks[0];
+          if (block && block.data.source !== "inline") {
+            const all = await call<{ items: Item[] }>(caller, "/services?limit=50");
+            for (const { name, price } of items) {
+              const old = all.items.find((item) => plain(item.name) === plain(name));
+              if (old) await call(caller, `/services/${old.id}`, "PATCH", { summary: withPrice(price, old.summary ?? "").slice(0, 300), isPublished: true });
+              else await call(caller, "/services", "POST", { name, summary: price });
+            }
+            // The section only shows its first few; make room for the new ones.
+            const limit = Math.min(Math.max(Number(block.data.limit) || 0, all.items.length + items.length), 24);
+            await call(caller, `/sections/${block.id}`, "PATCH", { data: { ...block.data, limit } });
+            break;
+          }
+          const list = block && Array.isArray(block.data.items) ? block.data.items.filter(isJson).map((item) => ({ ...item })) : [];
+          for (const { name, price } of items) {
+            const old: Json | undefined = list.find((item) => plain(item.title) === plain(name));
+            if (old) old.description = withPrice(price, text(old.description, 280));
+            else list.push({ title: name, description: price });
+          }
+          if (block) {
+            block.data = { ...block.data, items: list };
+            await call(caller, `/sections/${block.id}`, "PATCH", { data: block.data });
+          } else {
+            if (!current) throw new BuilderError(404, "There's no page to change");
+            const data = { heading: "Our prices", source: "inline", items: list };
+            await call(caller, `/pages/${current.id}/sections`, "POST", { type: "services", data, position: Math.min(1, order.length) });
+          }
           break;
         }
         case "add_service":

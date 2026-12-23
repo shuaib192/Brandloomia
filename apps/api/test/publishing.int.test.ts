@@ -14,6 +14,7 @@ import {
   type PublicSiteResponse,
   type PublishProblem,
   type PublishResponse,
+  type SiteResponse,
 } from '@brandloomia/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -107,6 +108,37 @@ describe('site publish (SITE-9)', () => {
     expect(versions.map((v) => v.note)).toEqual([null, 'Launch']);
     const audit = await getPrisma().auditLog.findMany({ where: { tenantId: o.tenantId, action: 'site.published' } });
     expect(audit).toHaveLength(2);
+  });
+
+  it('a new website name reaches the business everywhere, but the live site only on publish', async () => {
+    const o = await owner();
+    const names = async () => (await o.c.get('/auth/me')).json<MeResponse>().tenants.map((t) => t.name);
+    const settings = async () => (await o.c.get('/site')).json<SiteResponse>().settings;
+    expect((await settings()).name).toBe('Ada Studio');
+
+    await visit(o.host); // fills the host cache
+    expect((await o.c.patch('/site', { settings: { ...(await settings()), name: 'Bigs Bakery' } })).statusCode).toBe(200);
+    expect(await names()).toEqual(['Bigs Bakery']);
+    expect((await visit(o.host)).body).toMatchObject({ state: 'coming-soon', tenant: { name: 'Bigs Bakery' } });
+
+    await o.c.post('/site/publish', {});
+    await o.c.patch('/site', { settings: { ...(await settings()), name: 'Bigs Cakes' } });
+    expect((await liveSite(o.host)).settings.name).toBe('Bigs Bakery');
+    await o.c.post('/site/publish', {});
+    expect((await liveSite(o.host)).settings.name).toBe('Bigs Cakes');
+
+    // Settings sent without a name keep the current one; the same name again is not a rename.
+    await o.c.patch('/site', { settings: {} });
+    expect((await settings()).name).toBe('Bigs Cakes');
+    await o.c.patch('/site', { settings: { name: 'Bigs Cakes' } });
+    expect(await getPrisma().auditLog.count({ where: { tenantId: o.tenantId, action: 'tenant.renamed' } })).toBe(2);
+  });
+
+  it('a site published before it was renamed keeps its name until the next publish', async () => {
+    const o = await owner();
+    await o.c.post('/site/publish', {});
+    await o.c.patch('/site', { settings: { name: 'Bigs Bakery' } });
+    expect((await liveSite(o.host)).settings.name).toBe('Ada Studio');
   });
 
   it('unpublish shows "coming soon"; unpublishing twice is a conflict', async () => {
