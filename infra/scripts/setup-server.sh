@@ -13,6 +13,7 @@ apt-get update
 apt-get install -y ufw fail2ban unattended-upgrades ca-certificates curl openssl age rclone rsync
 
 # Docker, from Docker's own repository
+# shellcheck source=/dev/null
 . /etc/os-release
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc

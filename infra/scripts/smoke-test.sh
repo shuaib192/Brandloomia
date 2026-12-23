@@ -12,14 +12,16 @@ IMAGE_PREFIX=$IMAGE_PREFIX
 BACKUP_AGE_PUBLIC_KEY=$(age-keygen -y "$dir/key.txt")
 BACKUP_REMOTE=$dir/backups
 EOF
-trap 'code=$?; [ $code -eq 0 ] || docker compose logs --tail 60; exit $code' EXIT
+trap '[ $? -eq 0 ] || docker compose logs --tail 60' EXIT
 SKIP_PULL=1 scripts/deploy.sh "$RELEASE"
 
 app="https://app.$domain"
 web() { curl -ksS --retry 5 --retry-all-errors --max-time 30 --resolve "*:443:127.0.0.1" "$@"; }
 api() { web -b jar -c jar -H "Origin: $app" -H 'Content-Type: application/json' -f "$@"; }
 sql() { docker compose exec -T postgres psql -U postgres -d brandloomia -Atc "$1"; }
-is() { [ "$2" = "$3" ] && echo "ok   $1" || { echo "FAIL $1: expected '$3', got '$2'"; exit 1; }; }
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$3', got '$2'"; exit 1; fi; }
+# Reads all its input: "grep -q" stops early, which pipefail would report as a failure.
+has() { if grep -F "$2" > /dev/null; then echo "ok   $1"; else echo "FAIL $1: no '$2'"; exit 1; fi; }
 code() { web -o /dev/null -w '%{http_code}' "$@"; }
 
 is "home page" "$(code "https://$domain/")" 200
@@ -34,14 +36,14 @@ is "no demo businesses" "$(sql 'SELECT count(*) FROM "Tenant"')" 0
 
 api -o /dev/null -X POST "$app/api/auth/signup" -d '{"name":"Ada","email":"ada@example.com","password":"Test-pass-12345!","tenant":{"name":"Ada Bakery","slug":"ada-bakery"}}'
 api -o /dev/null -X POST "$app/api/onboarding" -d '{"templateKey":"classic"}'
-web "https://ada-bakery.$domain/" | grep -q "coming soon"; echo "ok   coming soon page"
+web "https://ada-bakery.$domain/" | has "coming soon page" "coming soon"
 sql "UPDATE \"User\" SET \"emailVerifiedAt\" = now()" > /dev/null
 api -o /dev/null -X POST "$app/api/site/publish" -d '{"note":null}'
-web "https://ada-bakery.$domain/" | grep -q "Ada Bakery"
+web "https://ada-bakery.$domain/" | has "published name" "Ada Bakery"
 is "published website" "$(code "https://ada-bakery.$domain/about")" 200
 is "unknown website" "$(code "https://nobody-here.$domain/")" 404
 is "session cookie is secure" "$(grep -c 'bl_session' jar)-$(awk '/bl_session/ {print $4}' jar)" "1-TRUE"
-sleep 5; docker compose logs worker | grep -q "email (console provider"; echo "ok   worker handled the signup email"
+sleep 5; docker compose logs worker | has "worker handled the signup email" "email (console provider"
 
 scripts/backup.sh
 restored=$(scripts/restore.sh "$dir"/backups/*.age "$dir/key.txt" | awk '/Restored into/ {print $3}')

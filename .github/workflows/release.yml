@@ -1,5 +1,5 @@
 # Builds the server images and tests them as a whole; on main, also publishes and deploys them.
-# docs/operations/DEPLOYMENT.md#6-cicd-github-actions
+# docs/operations/DEPLOYMENT.md#5-releases-github-actions
 name: Release
 
 on:

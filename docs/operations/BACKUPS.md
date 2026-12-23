@@ -19,48 +19,21 @@ Start with nightly `pg_dump` (simple, required for launch). Add WAL archiving be
 
 A **separate bucket** with **separate credentials** from the app's media bucket, ideally a different provider (e.g. media on R2, backups on Backblaze B2). The VPS key can **write** backups but not delete them (use bucket lifecycle rules for retention). Then a compromised server can't erase its own backups.
 
-## Nightly dump script (outline)
+## Setting it up
 
-```bash
-#!/usr/bin/env bash
-# /srv/brandloomia/scripts/backup.sh — run by cron as deploy
-set -euo pipefail
-STAMP=$(date -u +%Y-%m-%dT%H%M%SZ)
-FILE=/tmp/brandloomia-$STAMP.dump
+1. On your own computer: `age-keygen -o backup-key.txt`. Keep that file in the password manager, never on the server. Put its public key in `.env` as `BACKUP_AGE_PUBLIC_KEY`.
+2. On the server, as `deploy`: `rclone config` to add the backup bucket as `backups`, and set `BACKUP_REMOTE`.
+3. Run `/srv/brandloomia/scripts/backup.sh` once and check the file arrived.
+4. `crontab -e`, using the server's clock (usually UTC, so midnight is 01:00 WAT):
+   `0 0 * * * /srv/brandloomia/scripts/backup.sh >> /home/deploy/backup.log 2>&1`
 
-docker compose -f /srv/brandloomia/docker-compose.yml exec -T postgres \
-  pg_dump -U "$POSTGRES_SUPERUSER" -d brandloomia -Fc > "$FILE"
-
-# Encrypt (age or gpg) with a public key; the private key lives only in the password manager
-age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$FILE.age" "$FILE"
-
-# Upload (rclone or aws-cli configured for the backup bucket)
-rclone copy "$FILE.age" backups:brandloomia-backups/postgres/daily/
-
-rm -f "$FILE" "$FILE.age"
-curl -fsS "$BACKUP_HEARTBEAT_URL" > /dev/null   # tells the uptime monitor the backup ran
-```
-
-Cron: `0 1 * * * /srv/brandloomia/scripts/backup.sh >> /var/log/brandloomia-backup.log 2>&1`
-
-The heartbeat URL (UptimeRobot/Better Stack "cron monitor") alerts you if a night's backup **doesn't** happen.
+`BACKUP_HEARTBEAT_URL` (UptimeRobot/Better Stack "cron monitor") alerts you if a night's backup **doesn't** happen.
 
 ## Restore procedure
 
-```bash
-# 1. Download and decrypt
-rclone copy backups:brandloomia-backups/postgres/daily/<file>.age /tmp/
-age -d -i ~/backup-key.txt -o /tmp/restore.dump /tmp/<file>.age
+`scripts/restore.sh <file.dump.age> <key file>` restores into a **new** database, never over the live one, and prints its name. Check it (row counts, a known tenant's pages) before switching to it by renaming databases in a maintenance window. Delete the key file from the server afterwards.
 
-# 2. Restore into a NEW database first (never straight over production)
-docker compose exec -T postgres createdb -U "$POSTGRES_SUPERUSER" brandloomia_restore
-docker compose exec -T postgres pg_restore -U "$POSTGRES_SUPERUSER" -d brandloomia_restore --no-owner < /tmp/restore.dump
-
-# 3. Check it: row counts, latest order time, a known tenant's pages
-# 4. Only then switch DATABASE_URL to it, or rename databases during a maintenance window
-```
-
-Roles and RLS policies are part of the dump's schema; re-create roles first if restoring onto a fresh server (the first migration's role SQL is in `packages/db`).
+CI makes and restores a backup on every pull request.
 
 ## Restore drill
 
