@@ -18,6 +18,12 @@ export const TenantName = z.string().trim().min(2).max(80);
 export const CreateTenantInput = z.object({ name: TenantName, slug: TenantSlug });
 export type CreateTenantInput = z.infer<typeof CreateTenantInput>;
 
+/** TEN-3: the web address, chosen again. The old one redirects for 90 days. */
+export const RenameSlugInput = z.object({ slug: TenantSlug }).meta({ id: 'RenameSlugInput' });
+export type RenameSlugInput = z.infer<typeof RenameSlugInput>;
+export const RenameSlugResponse = z.object({ slug: z.string() }).meta({ id: 'RenameSlugResponse' });
+export type RenameSlugResponse = z.infer<typeof RenameSlugResponse>;
+
 export const SlugAvailability = z
   .object({ slug: z.string(), available: z.boolean(), reason: z.enum(['invalid', 'reserved', 'taken']).optional() })
   .meta({ id: 'SlugAvailability' });

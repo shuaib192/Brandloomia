@@ -238,3 +238,7 @@ Generated automatically:
 - Every template passes axe checks in CI.
 - Image alt text field on every image in section forms (required for content images).
 - Theme color picker warns when text/background contrast is below 4.5:1 and auto-picks a readable text color.
+
+## Contact form
+
+A contact section with `showForm` shows a form on published sites. `POST /storefront/contact-messages` saves a `ContactMessage` (5/hour per visitor, 60/hour per site, hidden-field bot check) and emails the owner's confirmed account address. The dashboard's Messages page reads them; staff need `content.manage`.

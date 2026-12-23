@@ -12,7 +12,7 @@ IMAGE_PREFIX=$IMAGE_PREFIX
 BACKUP_AGE_PUBLIC_KEY=$(age-keygen -y "$dir/key.txt")
 BACKUP_REMOTE=$dir/backups
 EOF
-trap '[ $? -eq 0 ] || docker compose logs --tail 60' EXIT
+trap '[ $? -eq 0 ] || docker compose logs --tail 60 caddy web api worker' EXIT
 SKIP_PULL=1 scripts/deploy.sh "$RELEASE"
 
 app="https://app.$domain"
@@ -42,6 +42,12 @@ api -o /dev/null -X POST "$app/api/site/publish" -d '{"note":null}'
 web "https://ada-bakery.$domain/" | has "published name" "Ada Bakery"
 is "published website" "$(code "https://ada-bakery.$domain/about")" 200
 is "unknown website" "$(code "https://nobody-here.$domain/")" 404
+web -f -o /dev/null -X POST "https://ada-bakery.$domain/api/storefront/contact-messages" -H "Origin: https://ada-bakery.$domain" \
+  -H 'Content-Type: application/json' -d '{"name":"Chidi","email":"chidi@example.com","message":"Hello"}'
+api "$app/api/contact-messages" | has "contact message in the dashboard" '"name":"Chidi"'
+api -o /dev/null -X PATCH "$app/api/tenants/slug" -d '{"slug":"ada-cakes"}'
+is "old address redirects" "$(web -o /dev/null -w '%{http_code} %{redirect_url}' "https://ada-bakery.$domain/about?a=1")" "301 https://ada-cakes.$domain/about?a=1"
+is "new address works" "$(code "https://ada-cakes.$domain/about")" 200
 is "session cookie is secure" "$(grep -c 'bl_session' jar)-$(awk '/bl_session/ {print $4}' jar)" "1-TRUE"
 sleep 5; docker compose logs worker | has "worker handled the signup email" "email (console provider"
 
@@ -49,5 +55,5 @@ scripts/backup.sh
 restored=$(scripts/restore.sh "$dir"/backups/*.age "$dir/key.txt" | awk '/Restored into/ {print $3}')
 is "backup restores" "$(docker compose exec -T postgres psql -U postgres -d "$restored" -Atc 'SELECT name FROM "Tenant"')" "Ada Bakery"
 docker compose restart api worker web > /dev/null; docker compose up -d --wait
-is "still there after a restart" "$(code "https://ada-bakery.$domain/")" 200
+is "still there after a restart" "$(code "https://ada-cakes.$domain/")" 200
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'

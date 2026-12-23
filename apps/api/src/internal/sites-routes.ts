@@ -5,6 +5,7 @@ import {
   ErrorResponse,
   LivePost,
   PublicHostQuery,
+  PublicHostResponse,
   PublicPostList,
   PublicPostListQuery,
   PublicSiteResponse,
@@ -12,13 +13,19 @@ import {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { API_TAGS } from '../plugins/openapi.js';
-import { getLivePost, listLivePosts, resolveSite } from './sites-service.js';
+import { getLivePost, listLivePosts, resolveHost, resolveSite } from './sites-service.js';
 
 const tags = [API_TAGS.internal];
 const errors = { 400: ErrorResponse, 404: ErrorResponse };
 
 export const internalSitesRoutes: FastifyPluginAsyncZod = async (app) => {
   const root = app.appConfig.rootDomain;
+
+  app.get(
+    '/internal/sites/host',
+    { schema: { tags, summary: 'Whether a business is at this host, or where it moved (TEN-3)', querystring: PublicHostQuery, response: { 200: PublicHostResponse, ...errors } } },
+    async (request) => resolveHost(root, request.query.host),
+  );
 
   app.get(
     '/internal/sites/resolve',

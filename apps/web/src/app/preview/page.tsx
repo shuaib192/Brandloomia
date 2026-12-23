@@ -64,7 +64,7 @@ export default function PreviewPage() {
       <SiteShell site={site} brand={brand} showBranding>
         {page && page.sections.length > 0 ? (
           page.sections.map((section, index) => (
-            <Section key={section.id} type={section.type} data={section.data} first={index === 0} ctx={{ site, posts: [], brand }} />
+            <Section key={section.id} type={section.type} data={section.data} first={index === 0} ctx={{ site, posts: [], brand, preview: true }} />
           ))
         ) : (
           <p className="px-5 py-32 text-center text-neutral-500">This page is empty. Ask the builder to add something.</p>

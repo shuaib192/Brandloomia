@@ -1,16 +1,66 @@
-import { getPrisma, type Prisma } from '@brandloomia/db';
-import { RESERVED_SLUGS, TenantSlug, type CreateTenantInput, type SlugAvailability } from '@brandloomia/shared';
+import { getPrisma, Prisma } from '@brandloomia/db';
+import { RESERVED_SLUGS, TenantSlug, type CreateTenantInput, type RenameSlugResponse, type SlugAvailability } from '@brandloomia/shared';
 import { writeAuditLog } from '../../lib/audit.js';
+import type { ServiceContext } from '../../lib/context.js';
 import { AppError } from '../../lib/errors.js';
 import { normalizeHost } from '../../lib/hosts.js';
+import { enforce, LIMITS } from '../../lib/limiter.js';
+import { invalidateHostCache } from '../../lib/tenant-resolver.js';
 import { startTrial } from '../../lib/trial.js';
+
+const REDIRECT_DAYS = 90;
+const TAKEN = (field: string) =>
+  new AppError('CONFLICT', 'That address is already taken', { fieldErrors: { [field]: ['That address is already taken'] } });
+
+/** In use, or given up by another business less than 90 days ago (DOMAINS-AND-TLS.md#slug-rename-ten-3). */
+async function slugTaken(db: Pick<Prisma.TransactionClient, 'tenant' | 'slugRedirect'>, slug: string, forTenantId?: string): Promise<boolean> {
+  if (await db.tenant.findUnique({ where: { slug }, select: { id: true } })) return true;
+  const held = await db.slugRedirect.findUnique({ where: { slug }, select: { tenantId: true, expiresAt: true } });
+  return held !== null && held.tenantId !== forTenantId && held.expiresAt > new Date();
+}
+
+/** TEN-3. Links to the old address keep working through the redirect. */
+export async function renameSlug(ctx: ServiceContext, slug: string, rootDomain: string): Promise<RenameSlugResponse> {
+  const old = ctx.tenant.slug;
+  if (slug === old) return { slug };
+  if (await slugTaken(getPrisma(), slug, ctx.tenant.id)) throw TAKEN('slug');
+  await enforce(LIMITS.slugRenamesPerTenant, ctx.tenant.id);
+
+  const root = normalizeHost(rootDomain);
+  const expiresAt = new Date(Date.now() + REDIRECT_DAYS * 86_400_000);
+  try {
+    await getPrisma().$transaction(async (tx) => {
+      // Matching the old slug makes a second, simultaneous rename fail instead of losing a redirect.
+      const { count } = await tx.tenant.updateMany({ where: { id: ctx.tenant.id, slug: old }, data: { slug } });
+      if (count === 0) throw new AppError('CONFLICT', 'The address was just changed. Refresh and try again.');
+      // Free the new address if it is this business's own old one, or its 90 days are over.
+      await tx.slugRedirect.deleteMany({ where: { slug, OR: [{ tenantId: ctx.tenant.id }, { expiresAt: { lte: new Date() } }] } });
+      if (await tx.slugRedirect.findUnique({ where: { slug }, select: { id: true } })) throw TAKEN('slug');
+      await tx.domain.updateMany({ where: { tenantId: ctx.tenant.id, type: 'subdomain' }, data: { host: `${slug}.${root}` } });
+      await tx.slugRedirect.upsert({
+        where: { slug: old },
+        update: { tenantId: ctx.tenant.id, expiresAt },
+        create: { slug: old, tenantId: ctx.tenant.id, expiresAt },
+      });
+      await writeAuditLog(
+        { action: 'tenant.slug.changed', actorType: 'user', actorId: ctx.user?.id ?? null, tenantId: ctx.tenant.id, targetType: 'Tenant', targetId: ctx.tenant.id, metadata: { from: old, to: slug }, ip: ctx.ip },
+        tx,
+      );
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw TAKEN('slug');
+    throw error;
+  }
+  invalidateHostCache(`${old}.${root}`);
+  invalidateHostCache(`${slug}.${root}`);
+  return { slug };
+}
 
 export async function checkSlugAvailability(raw: string): Promise<SlugAvailability> {
   const slug = raw.trim().toLowerCase();
   if (RESERVED_SLUGS.has(slug)) return { slug, available: false, reason: 'reserved' };
   if (!TenantSlug.safeParse(slug).success) return { slug, available: false, reason: 'invalid' };
-  const taken = await getPrisma().tenant.findUnique({ where: { slug }, select: { id: true } });
-  return taken ? { slug, available: false, reason: 'taken' } : { slug, available: true };
+  return (await slugTaken(getPrisma(), slug)) ? { slug, available: false, reason: 'taken' } : { slug, available: true };
 }
 
 /**
@@ -23,11 +73,7 @@ export async function createTenantForOwner(
   owner: { userId: string; ip?: string },
   rootDomain: string,
 ) {
-  if (await tx.tenant.findUnique({ where: { slug: input.slug }, select: { id: true } })) {
-    throw new AppError('CONFLICT', 'That address is already taken', {
-      fieldErrors: { 'tenant.slug': ['That address is already taken'] },
-    });
-  }
+  if (await slugTaken(tx, input.slug)) throw TAKEN('tenant.slug');
 
   const tenant = await tx.tenant.create({
     data: {

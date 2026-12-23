@@ -1,6 +1,6 @@
 // Published tenant sites. `proxy.ts` rewrites {slug}.<root> here.
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Prose } from "@/components/tenant-site/parts";
 import { Section } from "@/components/tenant-site/sections";
 import { SiteShell } from "@/components/tenant-site/shell";
@@ -13,6 +13,10 @@ async function resolve(params: Props["params"]) {
   const host = decodeURIComponent(raw);
   const response = await loadSite(host);
   if (!response) notFound();
+  if (response.state === "moved") {
+    const scheme = process.env.NODE_ENV === "production" ? "https" : "http";
+    redirect(`${scheme}://${response.host}/${path.map(encodeURIComponent).join("/")}`);
+  }
   if (response.state !== "live") return { host, response, page: null, post: null };
   const post = path[0] === "blog" && path[1] && path.length === 2 ? await loadPost(host, path[1]) : null;
   const page = !post && path.length <= 1 ? (response.site.pages.find((item) => item.slug === (path[0] ?? "")) ?? null) : null;

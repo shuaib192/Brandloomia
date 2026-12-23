@@ -9,13 +9,14 @@ import {
   sectionRegistry,
   toPage,
   type Entitlement,
+  type PublicHostResponse,
   type PublicSiteResponse,
 } from '@brandloomia/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import { getEntitlement } from '../lib/entitlement.js';
 import { AppError } from '../lib/errors.js';
 import { classifyHost } from '../lib/hosts.js';
-import { resolveTenantByHost, type ResolvedTenant } from '../lib/tenant-resolver.js';
+import { movedSlug, resolveTenantByHost, type ResolvedTenant } from '../lib/tenant-resolver.js';
 
 const NOT_FOUND = () => new AppError('NOT_FOUND', 'Not found');
 
@@ -71,7 +72,18 @@ async function loadLiveSite(rootDomain: string, host: string, log: FastifyBaseLo
   };
 }
 
+/** TEN-3: where a renamed address went, or null if a business is at this one. Neither: 404. */
+export async function resolveHost(rootDomain: string, host: string): Promise<PublicHostResponse> {
+  const info = classifyHost(host, rootDomain);
+  if (await resolveTenantByHost(info)) return { movedTo: null };
+  const slug = await movedSlug(info);
+  if (!slug) throw NOT_FOUND();
+  return { movedTo: `${slug}.${rootDomain}` };
+}
+
 export async function resolveSite(rootDomain: string, host: string, log: FastifyBaseLogger): Promise<PublicSiteResponse> {
+  const { movedTo } = await resolveHost(rootDomain, host);
+  if (movedTo) return { state: 'moved', host: movedTo };
   return (await loadLiveSite(rootDomain, host, log)).response;
 }
 

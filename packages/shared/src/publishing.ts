@@ -138,9 +138,15 @@ export const PublicSiteResponse = z
     }),
     z.object({ state: z.literal('coming-soon'), tenant: PublicTenant }),
     z.object({ state: z.literal('unavailable'), tenant: PublicTenant }),
+    /** TEN-3: the address was changed; send the visitor to `host` (with port in dev). */
+    z.object({ state: z.literal('moved'), host: z.string() }),
   ])
   .meta({ id: 'PublicSiteResponse' });
 export type PublicSiteResponse = z.infer<typeof PublicSiteResponse>;
+
+/** Is there a website at this host? `web` asks before it starts a page, to answer 404 or 301. */
+export const PublicHostResponse = z.object({ movedTo: z.string().nullable() }).meta({ id: 'PublicHostResponse' });
+export type PublicHostResponse = z.infer<typeof PublicHostResponse>;
 
 export const PublicHostQuery = z.object({ host: z.string().trim().min(1).max(253) });
 export const PublicPostListQuery = PublicHostQuery.extend({

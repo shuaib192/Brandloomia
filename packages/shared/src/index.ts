@@ -2,6 +2,7 @@ export * from './admin.js';
 export * from './auth.js';
 export * from './billing.js';
 export * from './constants/reserved-slugs.js';
+export * from './contact.js';
 export * from './content.js';
 export * from './customers.js';
 export * from './errors.js';
