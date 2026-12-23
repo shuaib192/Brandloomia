@@ -23,8 +23,8 @@ export function Cta() {
               <span className="font-serif italic">one click away.</span>
             </h2>
             <p className="mx-auto mt-4 max-w-xl text-pretty text-base text-white/80">
-              Join 2,000+ businesses building beautiful, high-converting sites with
-              Brandloomia. Free for 14 days.
+              Build your website today and share it with your customers.
+              Free for 30 days.
             </p>
             <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button

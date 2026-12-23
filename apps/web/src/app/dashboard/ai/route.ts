@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin") ?? "";
   // Tenant sites are same-site subdomains, so SameSite cookies alone don't stop them posting here.
   if (!URL.canParse(origin) || new URL(origin).host !== host) return fail(403, "Cross-origin request blocked");
-  const caller: Caller = { cookie: request.headers.get("cookie") ?? "", host, origin };
+  const caller: Caller = { cookie: request.headers.get("cookie") ?? "", host, origin, ip: request.headers.get("x-forwarded-for") ?? "" };
 
   const body = (await request.json().catch(() => null)) as { message?: unknown; history?: unknown; page?: unknown; images?: unknown } | null;
   const message = typeof body?.message === "string" ? body.message.trim() : "";

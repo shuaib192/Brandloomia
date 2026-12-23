@@ -44,19 +44,6 @@ export function InfoPage({ page }: { page: string }) {
               </p>
             ) : null}
 
-            {info.stats ? (
-              <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {info.stats.map((s) => (
-                  <div
-                    key={s.label}
-                    className="rounded-xl border border-white/[0.08] bg-surface/50 p-4"
-                  >
-                    <p className="text-2xl font-semibold tracking-tight text-fg">{s.value}</p>
-                    <p className="mt-0.5 text-xs text-faint">{s.label}</p>
-                  </div>
-                ))}
-              </div>
-            ) : null}
           </Container>
         </section>
 
@@ -74,14 +61,6 @@ export function InfoPage({ page }: { page: string }) {
                       className="block rounded-md px-2 py-1.5 text-[13px] text-muted transition-colors hover:text-fg"
                     >
                       Contact options
-                    </a>
-                  ) : null}
-                  {info.services ? (
-                    <a
-                      href="#services"
-                      className="block rounded-md px-2 py-1.5 text-[13px] text-muted transition-colors hover:text-fg"
-                    >
-                      Service status
                     </a>
                   ) : null}
                   {info.sections.map((s) => (
@@ -118,40 +97,6 @@ export function InfoPage({ page }: { page: string }) {
                 </div>
               ) : null}
 
-              {info.services ? (
-                <div id="services" className="mb-10 grid scroll-mt-28 gap-3 sm:grid-cols-2">
-                  {info.services.map((s) => (
-                    <div
-                      key={s.name}
-                      className="rounded-xl border border-white/[0.08] bg-surface/50 p-4"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium text-fg">{s.name}</span>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-lime">
-                          <span className="h-1.5 w-1.5 rounded-full bg-lime" />
-                          Operational
-                        </span>
-                      </div>
-                      <div className="mt-3 flex h-8 items-end gap-[3px]">
-                        {s.bars.map((v, i) => (
-                          <span
-                            key={i}
-                            className="flex-1 rounded-sm"
-                            style={{
-                              height: `${Math.round(20 + v * 80)}%`,
-                              background: v >= 1 ? "rgba(169,192,122,0.7)" : "rgba(233,153,63,0.85)",
-                            }}
-                          />
-                        ))}
-                      </div>
-                      <div className="mt-2 flex items-center justify-between text-[10px] text-faint">
-                        <span>30 days ago</span>
-                        <span>{s.uptime} uptime</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
 
               <div className="space-y-8">
                 {info.sections.map((s) => (

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# CI only: starts the production setup with freshly built images and uses it like a customer.
+# Usage: smoke-test.sh <empty dir> (images already built as $IMAGE_PREFIX-*:$RELEASE)
+set -euo pipefail
+src=$(cd "$(dirname "$0")/.." && pwd); dir=$1; domain=brandloomia.test
+mkdir -p "$dir" && cp -r "$src"/. "$dir" && cd "$dir"
+scripts/init-env.sh "$domain" test@example.com
+age-keygen -o "$dir/key.txt" 2> /dev/null
+cat >> .env <<EOF
+TLS_MODE=internal
+IMAGE_PREFIX=$IMAGE_PREFIX
+BACKUP_AGE_PUBLIC_KEY=$(age-keygen -y "$dir/key.txt")
+BACKUP_REMOTE=$dir/backups
+EOF
+trap 'code=$?; [ $code -eq 0 ] || docker compose logs --tail 60; exit $code' EXIT
+SKIP_PULL=1 scripts/deploy.sh "$RELEASE"
+
+app="https://app.$domain"
+web() { curl -ksS --retry 5 --retry-all-errors --max-time 30 --resolve "*:443:127.0.0.1" "$@"; }
+api() { web -b jar -c jar -H "Origin: $app" -H 'Content-Type: application/json' -f "$@"; }
+sql() { docker compose exec -T postgres psql -U postgres -d brandloomia -Atc "$1"; }
+is() { [ "$2" = "$3" ] && echo "ok   $1" || { echo "FAIL $1: expected '$3', got '$2'"; exit 1; }; }
+code() { web -o /dev/null -w '%{http_code}' "$@"; }
+
+is "home page" "$(code "https://$domain/")" 200
+is "login moves to the app address" "$(web -o /dev/null -w '%{redirect_url}' "https://$domain/login")" "$app/login"
+is "login page" "$(code "$app/login")" 200
+is "database and queue ready" "$(code "$app/api/health/ready")" 200
+is "API docs are off" "$(code "$app/api/docs")" 404
+is "internal routes are private" "$(code "$app/api/internal/sites/resolve?host=x")" 404
+is "internal routes are private when encoded" "$(code "$app/api/%69nternal/sites/resolve?host=x")" 404
+is "webhook host reaches the API only for webhooks" "$(code "https://api-hooks.$domain/health")" 404
+is "no demo businesses" "$(sql 'SELECT count(*) FROM "Tenant"')" 0
+
+api -o /dev/null -X POST "$app/api/auth/signup" -d '{"name":"Ada","email":"ada@example.com","password":"Test-pass-12345!","tenant":{"name":"Ada Bakery","slug":"ada-bakery"}}'
+api -o /dev/null -X POST "$app/api/onboarding" -d '{"templateKey":"classic"}'
+web "https://ada-bakery.$domain/" | grep -q "coming soon"; echo "ok   coming soon page"
+sql "UPDATE \"User\" SET \"emailVerifiedAt\" = now()" > /dev/null
+api -o /dev/null -X POST "$app/api/site/publish" -d '{"note":null}'
+web "https://ada-bakery.$domain/" | grep -q "Ada Bakery"
+is "published website" "$(code "https://ada-bakery.$domain/about")" 200
+is "unknown website" "$(code "https://nobody-here.$domain/")" 404
+is "session cookie is secure" "$(grep -c 'bl_session' jar)-$(awk '/bl_session/ {print $4}' jar)" "1-TRUE"
+sleep 5; docker compose logs worker | grep -q "email (console provider"; echo "ok   worker handled the signup email"
+
+scripts/backup.sh
+restored=$(scripts/restore.sh "$dir"/backups/*.age "$dir/key.txt" | awk '/Restored into/ {print $3}')
+is "backup restores" "$(docker compose exec -T postgres psql -U postgres -d "$restored" -Atc 'SELECT name FROM "Tenant"')" "Ada Bakery"
+docker compose restart api worker web > /dev/null; docker compose up -d --wait
+is "still there after a restart" "$(code "https://ada-bakery.$domain/")" 200
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'

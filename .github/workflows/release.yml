@@ -1,0 +1,104 @@
+# Builds the server images and tests them as a whole; on main, also publishes and deploys them.
+# docs/operations/DEPLOYMENT.md#6-cicd-github-actions
+name: Release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never stop halfway through a deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE_PREFIX: ghcr.io/shuaib192/brandloomia
+  RELEASE: ${{ github.sha }}
+
+jobs:
+  ci:
+    if: github.event_name != 'pull_request' # pull requests already run CI on their own
+    uses: ./.github/workflows/ci.yml
+
+  server-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - run: sudo apt-get update && sudo apt-get install -y age rclone
+      - name: Check the scripts and web server settings
+        run: |
+          shellcheck infra/scripts/*.sh infra/docker/postgres-init-prod/*.sh
+          docker build -q -t "$IMAGE_PREFIX-caddy:$RELEASE" infra/caddy
+          docker run --rm -v "$PWD/infra/caddy:/etc/caddy:ro" -e ROOT_DOMAIN=example.com -e ACME_EMAIL=a@example.com -e CLOUDFLARE_API_TOKEN=0123456789012345678901234567890123456789 \
+            "$IMAGE_PREFIX-caddy:$RELEASE" caddy validate --config /etc/caddy/Caddyfile
+      - name: Build images
+        run: |
+          build() { docker build -f infra/docker/Dockerfile --target "$1" --build-arg ROOT_DOMAIN=brandloomia.test -t "$IMAGE_PREFIX-$1:$RELEASE" .; }
+          build tools # the others reuse its layers
+          build api & build worker & build web &
+          for job in $(jobs -p); do wait "$job"; done
+          docker images --format '{{.Repository}} {{.Size}}' | grep brandloomia
+      - name: Use it like a customer
+        run: infra/scripts/smoke-test.sh "$RUNNER_TEMP/srv"
+
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.ROOT_DOMAIN != ''
+    needs: [ci, server-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        env:
+          ROOT_DOMAIN: ${{ vars.ROOT_DOMAIN }}
+        run: |
+          source="--label org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker build $source -t "$IMAGE_PREFIX-caddy:$RELEASE" infra/caddy
+          for target in tools api worker web; do
+            docker build $source -f infra/docker/Dockerfile --target "$target" --build-arg ROOT_DOMAIN="$ROOT_DOMAIN" -t "$IMAGE_PREFIX-$target:$RELEASE" .
+          done
+          for image in caddy tools api worker web; do docker push -q "$IMAGE_PREFIX-$image:$RELEASE"; done
+
+  deploy:
+    if: vars.VPS_HOST != ''
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Copy the server files and deploy
+        env:
+          HOST: ${{ vars.VPS_HOST }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; echo "$SSH_KEY" > ~/.ssh/id; echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts)
+          ssh() { command ssh -i ~/.ssh/id -o StrictHostKeyChecking=yes "deploy@$HOST" "$@"; }
+          rsync -rlpt -e "ssh -i $HOME/.ssh/id -o StrictHostKeyChecking=yes" infra/ "deploy@$HOST:/srv/brandloomia/"
+          # This token stops working when the job ends, so none is left on the server.
+          echo "$TOKEN" | ssh docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ssh "/srv/brandloomia/scripts/deploy.sh $RELEASE; code=\$?; docker logout ghcr.io; exit \$code"
+      - name: Check the live site
+        env:
+          ROOT_DOMAIN: ${{ vars.ROOT_DOMAIN }}
+        run: |
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 6 "https://$ROOT_DOMAIN" > /dev/null
+          curl -fsS --retry 5 --retry-all-errors "https://app.$ROOT_DOMAIN/api/health/ready"

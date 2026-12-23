@@ -5,30 +5,19 @@ export type InfoPageContent = {
   title: string;
   intro: string;
   updated?: string;
-  stats?: { value: string; label: string }[];
   sections: InfoSection[];
   contactChannels?: { label: string; email: string; note: string }[];
   showContactForm?: boolean;
   faq?: { q: string; a: string }[];
-  services?: { name: string; uptime: string; bars: number[] }[];
   cta?: { title: string; body: string; label: string; href: string };
 };
-
-const days = (seed: number) =>
-  Array.from({ length: 30 }, (_, i) => (((i * 7 + seed) % 11 === 0) ? 0.55 : 1));
 
 export const INFO_PAGES: Record<string, InfoPageContent> = {
   about: {
     eyebrow: "About us",
     title: "Beautiful websites for every business.",
     intro:
-      "Brandloomia is the fastest way for African businesses to look world-class online — websites, shops, bookings and courses, live in minutes.",
-    stats: [
-      { value: "12,000+", label: "businesses launched" },
-      { value: "38", label: "countries" },
-      { value: "99.99%", label: "platform uptime" },
-      { value: "< 5 min", label: "from signup to live" },
-    ],
+      "Brandloomia is the fastest way for African businesses to look world-class online — a real website, live in minutes.",
     sections: [
       {
         h: "Our story",
@@ -46,11 +35,9 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
       {
         h: "What we build",
         bullets: [
-          "A website builder with hand-crafted, conversion-ready templates.",
-          "An online store with Paystack, Flutterwave and Stripe built in.",
-          "Bookings, reservations and course delivery out of the box.",
-          "A shareable digital business card for your link in bio.",
-          "Analytics that tell you what's actually working.",
+          "A website builder with an AI you can chat with, and hand-crafted designs.",
+          "Pages for your services, prices, team, blog and questions.",
+          "Next: an online shop with Paystack, then bookings and courses.",
         ],
       },
       {
@@ -69,7 +56,7 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
     ],
     cta: {
       title: "Launch something you're proud of.",
-      body: "Start free — no card required. Build your site, connect your domain and share it today.",
+      body: "Start free — no card required. Build your site and share it today.",
       label: "Start free",
       href: "/signup",
     },
@@ -87,7 +74,7 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
       { label: "Security", email: "security@brandloomia.com", note: "Responsible disclosure — we respond fast." },
     ],
     sections: [
-      { h: "Response times", body: "Support is monitored Monday to Friday, 9am–6pm WAT, with a first reply usually within a few hours. Urgent outages are handled around the clock." },
+      { h: "Response times", body: "Support is monitored Monday to Friday, 9am–6pm WAT, with a first reply usually within a few hours." },
       { h: "Where we are", body: "We're a remote-first team headquartered in Lagos, Nigeria, building for businesses across Africa and beyond." },
       { h: "For developers", body: "Building an integration? Email developers@brandloomia.com and we'll send API access details and sandbox keys." },
     ],
@@ -110,7 +97,7 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
         ],
       },
       { h: "Product updates", body: "What we shipped, what changed and why — written in plain language, not changelog robot." },
-      { h: "Customer stories", body: "Real businesses, real numbers. How founders went from a link in their bio to a store that pays the rent." },
+      { h: "Customer stories", body: "Stories from the businesses using Brandloomia, once they have something to share." },
     ],
     cta: {
       title: "New posts, in your inbox.",
@@ -178,24 +165,24 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
         bullets: [
           "Create your account and pick a template.",
           "Replace the text and images with your own.",
-          "Connect a domain (or use your free subdomain).",
+          "Use your free Brandloomia address.",
           "Hit publish — we handle the SSL certificate.",
         ],
       },
       {
         h: "Domains & SSL",
         bullets: [
-          "Use a domain you already own or register one through us.",
-          "We verify DNS automatically and issue SSL for free.",
-          "Changes usually go live within minutes, not days.",
+          "Every website gets a free address like yourname.brandloomia.com.",
+          "Your website is always served securely (HTTPS).",
+          "Using your own domain is coming soon.",
         ],
       },
       {
         h: "Payments",
         bullets: [
-          "Connect Paystack, Flutterwave or Stripe in a few clicks.",
-          "Money goes straight to your account — we never take a cut of sales.",
-          "Payouts follow your provider's normal schedule.",
+          "Selling and payments on your website are coming soon, through Paystack.",
+          "Money is paid out to your own bank account.",
+          "Until then, show your prices and let customers call or message you.",
         ],
       },
       {
@@ -208,10 +195,10 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
       },
     ],
     faq: [
-      { q: "Do I need a credit card to start?", a: "No. You can build and preview your site on the free plan. Add a card only when you're ready to connect a custom domain or unlock paid features." },
-      { q: "Can I use my own domain?", a: "Yes. Point your domain's DNS to Brandloomia (or transfer it in) and we'll issue an SSL certificate automatically." },
+      { q: "Do I need a credit card to start?", a: "No. Your first 30 days are free, with no card." },
+      { q: "Can I use my own domain?", a: "Not yet, it's coming soon. For now your website has its own free Brandloomia address." },
       { q: "Can I move my existing store?", a: "We help with migrations from popular platforms. Email sales@brandloomia.com with your store link and we'll map out the move." },
-      { q: "Do you take a percentage of my sales?", a: "Never on your product sales. Your payment provider's standard fees apply, and that's it." },
+      { q: "Do you take a percentage of my sales?", a: "Selling online is coming soon. We'll show any fee clearly before you turn it on." },
       { q: "Is there a mobile app?", a: "The entire dashboard is built mobile-first and works beautifully in any phone browser — no download required." },
       { q: "Can I cancel anytime?", a: "Yes. Cancel from Settings → Billing. You keep access until the end of your current period, and your content stays exportable." },
     ],
@@ -265,35 +252,12 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
 
   status: {
     eyebrow: "System status",
-    title: "All systems operational.",
-    intro: "Live health of the Brandloomia platform, updated continuously.",
-    services: [
-      { name: "Website builder", uptime: "99.99%", bars: days(1) },
-      { name: "Dashboards", uptime: "99.98%", bars: days(3) },
-      { name: "Checkout & orders", uptime: "99.99%", bars: days(5) },
-      { name: "Payments", uptime: "99.97%", bars: days(7) },
-      { name: "API", uptime: "99.99%", bars: days(9) },
-      { name: "Email delivery", uptime: "99.96%", bars: days(11) },
-    ],
+    title: "System status.",
+    intro: "We don't have an automatic status page yet. If something isn't working, tell us and we'll look into it.",
     sections: [
-      { h: "Uptime target", body: "We target 99.99% uptime and run redundant checks against every service from multiple regions. When something degrades, status updates are posted here first." },
-      {
-        h: "Recent incidents",
-        body: "No incidents in the last 30 days. Here's our recent history:",
-        bullets: [
-          "No incidents currently open.",
-          "Last incident: resolved within 12 minutes, fully documented.",
-          "Post-incident reviews are published after major events.",
-        ],
-      },
-      { h: "How we monitor", body: "Synthetic checks run every 30 seconds against the API, checkout and dashboards, with alerting to on-call engineers." },
+      { h: "Report a problem", body: "Email hello@brandloomia.com with what you were doing, what you saw and the time it happened." },
+      { h: "If your website is down", body: "Include your website's address, so we can find it quickly." },
     ],
-    cta: {
-      title: "Want status updates by email?",
-      body: "Subscribe and we'll notify you the moment something changes — nothing more.",
-      label: "Subscribe to updates",
-      href: "mailto:status@brandloomia.com",
-    },
   },
 
   community: {
@@ -301,9 +265,8 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
     title: "Join the community.",
     intro: "Learn from other founders, share what's working and get early access to new features.",
     sections: [
-      { h: "Community forum", body: "Ask questions, swap templates and celebrate launches with thousands of Brandloomia builders." },
+      { h: "Community forum", body: "Ask questions, swap ideas and celebrate launches with other Brandloomia users." },
       { h: "WhatsApp group", body: "Get quick answers and product updates. Ask us for an invite when you create your account." },
-      { h: "Events", body: "We host regular online sessions on selling online, pricing and design. Members get first access." },
       { h: "Showcase", body: "Launched something you love? Share it with the community and get featured on our homepage." },
     ],
     cta: {

@@ -52,6 +52,10 @@ function IconTile({
   );
 }
 
+function Soon() {
+  return <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 align-middle text-[10px] font-semibold text-muted">Coming soon</span>;
+}
+
 export function Features() {
   return (
     <section id="features" className="relative scroll-mt-24 py-24 sm:py-28">
@@ -65,7 +69,7 @@ export function Features() {
                 <span className="font-serif italic text-fg/90">to grow online.</span>
               </>
             }
-            subtitle="Stop stitching together ten tools. Brandloomia brings your website, store, bookings, courses and payments into one beautiful place."
+            subtitle="Start with a beautiful website today. Your shop, payments, bookings and courses are on the way, in the same place."
             className="mx-auto"
           />
         </Reveal>
@@ -81,7 +85,7 @@ export function Features() {
                     Visual website builder
                   </h3>
                   <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
-                    Drag, drop and publish. Structured sections keep every page fast,
+                    Chat with the AI or edit it yourself. Structured sections keep every page fast,
                     responsive and on-brand — no broken layouts, ever.
                   </p>
                 </div>
@@ -112,6 +116,7 @@ export function Features() {
               <IconTile icon={ShoppingBag} tint="bg-amber/15 text-amber" />
               <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">
                 Online shop
+                <Soon />
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">
                 Products, variants, carts and checkout — with real inventory.
@@ -136,6 +141,7 @@ export function Features() {
               <IconTile icon={CalendarDays} tint="bg-brand-3/15 text-brand-3" />
               <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">
                 Bookings
+                <Soon />
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">
                 Rooms, tables, sessions or appointments — with availability and payments.
@@ -162,6 +168,7 @@ export function Features() {
               <IconTile icon={GraduationCap} tint="bg-lime/15 text-lime" />
               <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">
                 Courses &amp; learning
+                <Soon />
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">
                 Sell video lessons, quizzes and certificates with progress tracking.
@@ -184,12 +191,13 @@ export function Features() {
               <IconTile icon={CreditCard} tint="bg-brand-2/15 text-brand-2" />
               <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">
                 Payments built in
+                <Soon />
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">
-                Accept Paystack, Flutterwave and cards. Payouts straight to you.
+                Card, bank transfer and USSD through Paystack, paid out to your bank.
               </p>
               <div className="mt-4 flex flex-wrap gap-1.5">
-                {["Paystack", "Flutterwave", "Stripe", "PayPal"].map((p) => (
+                {["Card", "Bank transfer", "USSD"].map((p) => (
                   <span
                     key={p}
                     className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] text-white/60"
@@ -209,6 +217,7 @@ export function Features() {
                 <div>
                   <h3 className="text-lg font-semibold tracking-tight text-fg">
                     Digital business cards
+                    <Soon />
                   </h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted">
                     A tap-to-share page and QR code with your links, contact and socials.
@@ -243,14 +252,12 @@ export function Features() {
                   <IconTile icon={BarChart3} tint="bg-brand-3/15 text-brand-3" />
                   <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">
                     Real insights, not guesswork
+                    <Soon />
                   </h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted">
                     See traffic, orders and revenue in one clean dashboard.
                   </p>
                 </div>
-                <span className="rounded-full bg-lime/10 px-2 py-1 text-[10px] font-semibold text-lime">
-                  +38%
-                </span>
               </div>
               <div className="mt-5 flex h-20 items-end gap-1.5">
                 {[30, 48, 40, 62, 55, 78, 70, 92, 84, 100].map((h, i) => (

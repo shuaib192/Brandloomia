@@ -24,22 +24,32 @@ const dashboardPrefixes = [
   "/preview",
 ];
 
+function decodeURIComponentSafe(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function isDashboardPath(pathname: string): boolean {
   return dashboardPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+/** Server-to-server routes are never public (docs/architecture/SECURITY.md). */
+const INTERNAL = /^\/api\/+(?:internal|webhooks)(?:\/|$)/i;
+
 function target(request: NextRequest, host: string, pathname: string, search: string): NextResponse {
-  const url = request.nextUrl.clone();
-  url.host = host;
-  url.pathname = pathname;
-  url.search = search;
-  return NextResponse.redirect(url);
+  // Built from the public address: behind Caddy, nextUrl holds the container's own scheme and port.
+  const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" ? "https" : "http";
+  return NextResponse.redirect(new URL(`${pathname}${search}`, `${scheme}://${host}`));
 }
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const host = (request.headers.get("host") ?? "").toLowerCase();
 
+  if (INTERNAL.test(decodeURIComponentSafe(pathname))) return new NextResponse(null, { status: 404 });
   if (pathname === "/api" || pathname.startsWith("/api/")) {
     // Make sure the API sees the browser's host even if the rewrite engine only
     // forwards the internal destination host.

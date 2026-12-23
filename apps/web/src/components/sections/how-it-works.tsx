@@ -11,12 +11,12 @@ const steps = [
   {
     icon: Wand2,
     title: "Make it yours",
-    desc: "Swap colors, fonts and photos. Add your products, services or booking slots. Everything updates live.",
+    desc: "Swap colors, fonts and photos. Add your services and prices, or just tell the AI what to change.",
   },
   {
     icon: Rocket,
-    title: "Publish & sell",
-    desc: "Go live on your own domain in one click. Take payments, track orders and grow — no developer needed.",
+    title: "Publish",
+    desc: "Go live on your own web address in one click — no developer needed.",
   },
 ];
 
@@ -36,7 +36,7 @@ export function HowItWorks() {
                 <span className="font-serif italic text-fg/90">under 15 minutes.</span>
               </>
             }
-            subtitle="Three simple steps. That's it. You'll be taking orders before your coffee gets cold."
+            subtitle="Three simple steps. That's it. You'll have a website before your coffee gets cold."
             className="mx-auto"
           />
         </Reveal>

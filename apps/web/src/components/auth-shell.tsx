@@ -6,8 +6,8 @@ import { BrandMark } from "@/components/ui";
 const perks = [
   "Live in minutes — no code, ever",
   "Beautiful templates that convert",
-  "Sell products, bookings and courses",
-  "Free for 14 days. No card required.",
+  "Build your website by chatting with AI",
+  "Free for 30 days. No card required.",
 ];
 
 export function AuthShell({

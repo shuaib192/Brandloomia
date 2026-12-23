@@ -6,7 +6,7 @@ import { AuthForm } from "@/components/auth-form";
 export const metadata: Metadata = {
   title: "Create your account · Brandloomia",
   description:
-    "Start building a beautiful website, shop, bookings and courses for your business — free for 14 days.",
+    "Start building a beautiful website for your business — free for 30 days.",
 };
 
 export default function SignupPage() {

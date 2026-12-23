@@ -1,0 +1,35 @@
+# docs/architecture/DOMAINS-AND-TLS.md. Custom domains (TEN-4, v1.1) are not served yet.
+{
+	email {$ACME_EMAIL}
+}
+
+{$ROOT_DOMAIN}, *.{$ROOT_DOMAIN} {
+	tls {
+		import tls/{$TLS_MODE:cloudflare}.caddy
+	}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Payment webhooks go straight to the API; nothing else on this host does.
+	@hooks host api-hooks.{$ROOT_DOMAIN}
+	handle @hooks {
+		handle /webhooks/* {
+			reverse_proxy api:4000
+		}
+		respond 404
+	}
+
+	# The admin panel isn't built yet.
+	@admin host admin.{$ROOT_DOMAIN}
+	handle @admin {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

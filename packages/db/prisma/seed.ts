@@ -60,7 +60,8 @@ try {
   process.stdout.write(`trial plan: ${TRIAL_PLAN_KEY}
 `);
 
-  for (const t of DEMO_TENANTS) {
+  // Plans only on a real server: demo businesses are for development.
+  for (const t of process.env.NODE_ENV === 'production' ? [] : DEMO_TENANTS) {
     const host = `${t.slug}.${rootHost}`;
     const tenant = await db.tenant.upsert({
       where: { slug: t.slug },

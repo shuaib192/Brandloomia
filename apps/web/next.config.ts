@@ -14,6 +14,9 @@ const rootDomain = process.env.ROOT_DOMAIN ?? "localhost:3000";
 const apiInternalUrl = process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000";
 
 const nextConfig: NextConfig = {
+  // A self-contained server for the Docker image (docs/operations/DEPLOYMENT.md).
+  output: "standalone",
+  outputFileTracingRoot: repoRoot,
   cacheComponents: true,
   partialPrefetching: true,
   transpilePackages: ["@brandloomia/shared"],

@@ -12,6 +12,8 @@ export interface Caller {
   cookie: string;
   host: string;
   origin: string;
+  /** The visitor's address, so the API's per-IP limit counts them and not this server. */
+  ip: string;
 }
 
 export interface ChatTurn {
@@ -63,6 +65,7 @@ async function call<T>(caller: Caller, path: string, method = "GET", body?: unkn
       cookie: caller.cookie,
       origin: caller.origin,
       "x-forwarded-host": caller.host,
+      ...(caller.ip ? { "x-forwarded-for": caller.ip } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -13,23 +13,23 @@ const faqs = [
   },
   {
     q: "Can I use my own domain?",
-    a: "Yes. Connect a domain you already own, or register one through us. We handle DNS verification and issue your SSL certificate automatically.",
+    a: "Not yet, it's coming soon. For now every website gets its own free Brandloomia address with a secure connection.",
   },
   {
     q: "How do payments work?",
-    a: "Connect Paystack, Flutterwave or Stripe in a few clicks. For tenant storefronts, money goes straight to your account — Brandloomia earns from subscriptions, not a cut of your sales.",
+    a: "Selling and taking payments on your website is coming soon. Today you can show your services and prices, and customers can call or message you.",
   },
   {
     q: "What can I sell?",
-    a: "Physical and digital products, bookings and reservations, online courses with lessons and quizzes, and donation campaigns — all from one dashboard.",
+    a: "You can show any service or product with its price today. The online shop is coming soon, then bookings and courses.",
   },
   {
     q: "Is there a free trial?",
-    a: "Every plan starts with a 14-day free trial. No credit card required. You can build and preview your whole site before paying a kobo.",
+    a: "Yes, 30 days. No credit card required. You can build and preview your whole site before paying a kobo.",
   },
   {
     q: "Can I move my existing site over?",
-    a: "Absolutely. We'll help you migrate content, products and customers. For larger catalogs, our team can import your data for you.",
+    a: "There's no automatic import yet, but you can paste your text into the AI builder and add your pictures.",
   },
 ];
 
