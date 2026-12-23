@@ -8,13 +8,13 @@ export function hrefFor(link: SiteLink, site: LiveSnapshot): string | null {
   return page ? `/${page.slug}` : null;
 }
 
-export function Picture({ id, alt, site, className, eager }: { id: string | null | undefined; alt?: string; site: LiveSnapshot; className: string; eager?: boolean }) {
+export function Picture({ id, alt, site, className, eager, sizes = "(min-width: 1024px) 50vw, 100vw" }: { id: string | null | undefined; alt?: string; site: LiveSnapshot; className: string; eager?: boolean; sizes?: string }) {
   const media = id ? site.media[id] : undefined;
   if (!media) return null;
   const srcSet = media.variants.map((v) => `${v.url} ${v.width}w`).join(", ");
   return (
     // eslint-disable-next-line @next/next/no-img-element -- media is served from tenant storage, already resized
-    <img src={media.url} srcSet={srcSet || undefined} sizes="(min-width: 1024px) 50vw, 100vw" alt={alt ?? media.alt ?? ""}
+    <img src={media.url} srcSet={srcSet || undefined} sizes={sizes} alt={alt ?? media.alt ?? ""}
       width={media.width ?? undefined} height={media.height ?? undefined} loading={eager ? "eager" : "lazy"} className={className} />
   );
 }

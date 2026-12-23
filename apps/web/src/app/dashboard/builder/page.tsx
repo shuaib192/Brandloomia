@@ -13,6 +13,8 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   memory?: string;
+  undo?: { method: "PATCH" | "PUT" | "DELETE"; path: string; body?: unknown }[];
+  undone?: boolean;
   changes?: string[];
   failed?: string[];
   confirm?: { label: string; method: "POST" | "DELETE"; path: string }[];
@@ -77,10 +79,10 @@ export default function BuilderPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, history, page: page.current, images }),
       });
-      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string }; memory?: string; confirm?: Message["confirm"] };
+      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string }; memory?: string; confirm?: Message["confirm"]; undo?: Message["undo"] };
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed, confirm: body.confirm, memory: body.memory },
+        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed, confirm: body.confirm, memory: body.memory, undo: body.undo },
       ]);
       if (body.changes?.length) redraw();
     } catch {
@@ -119,6 +121,23 @@ export default function BuilderPage() {
       setDone((prev) => prev.filter((item) => item !== key));
       toast(errorMessage(err), "error");
     }
+  }
+
+  async function undo(index: number) {
+    const steps = messages[index]?.undo ?? [];
+    setBusy(true);
+    let failures = 0;
+    for (const step of steps) {
+      try {
+        await apiFetch(step.path, { method: step.method, ...(step.body === undefined ? {} : { body: step.body }) });
+      } catch {
+        failures++;
+      }
+    }
+    setMessages((prev) => prev.map((item, i) => (i === index ? { ...item, undone: true, memory: `${item.content} [the user undid this]` } : item)));
+    toast(failures ? "Some changes couldn't be undone" : "Undone", failures ? "error" : "success");
+    redraw();
+    setBusy(false);
   }
 
   async function publish() {
@@ -177,6 +196,11 @@ export default function BuilderPage() {
                 {message.failed?.map((problem, i) => (
                   <p key={i} className="mt-1 text-xs text-red-300">✕ {problem}</p>
                 ))}
+                {message.undo?.length && index === messages.findLastIndex((item) => item.undo?.length) ? (
+                  <Button type="button" size="sm" variant="ghost" className="mt-2" disabled={busy || message.undone} onClick={() => void undo(index)}>
+                    {message.undone ? "Undone" : "Undo"}
+                  </Button>
+                ) : null}
                 {message.confirm?.map((step, i) => (
                   <Button
                     key={i}

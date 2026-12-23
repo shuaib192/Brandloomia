@@ -1,6 +1,7 @@
 // Server only. Turns a chat message into changes to the site draft (docs/architecture/AI-BUILDER.md).
 // The model never touches the database: it proposes actions, and each one goes through the public
 // API with the signed-in user's own session, so permissions, plan limits and validation still apply.
+import { readDraft, undoSteps, type UndoStep } from "@/lib/ai-undo";
 import { richTextToText, textToRichText } from "@/lib/rich-text";
 
 const api = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -30,6 +31,7 @@ export interface Attachment {
 
 export interface BuilderResult {
   confirm: Confirmation[];
+  undo: UndoStep[];
   reply: string;
   /** What the model should remember about this turn, sent back as history. Not shown to the user. */
   memory: string;
@@ -74,6 +76,7 @@ async function call<T>(caller: Caller, path: string, method = "GET", body?: unkn
 }
 
 interface Site {
+  templateKey: string;
   theme: Json;
   settings: Json;
 }
@@ -132,18 +135,22 @@ function mergeData(before: Json, patch: Json): Json {
   return next;
 }
 
-const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
-Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
-When the user tells you about their business, or asks to build, redo, redesign or remove the old content, be the designer: decide everything and do it all in one answer, without asking which sections to keep:
+const REBUILD_GUIDE = `When the user tells you about their business, or asks to build, redo, redesign or remove the old content, be the designer: decide everything and do it all in one answer, without asking which sections to keep:
 - replace_page for the home page (hero, about, services with source "inline" and 3-6 items, cta, contact, faq) with vivid, specific copy for THIS business
 - AND one more replace_page for EACH other entry in SITE.pages (About: an about section; Contact: a contact section). You can't see those pages, so they still hold the old business's text unless you replace them.
 - set_template ("storefront" suits food and shops, "creative" suits portfolios) and set_theme with colours and fonts that fit the business.
 - hide_item for every old service and FAQ that doesn't fit, then add_faq for new ones.
 Leave testimonials and team out unless the user gave you real ones.
 If they give a business name that differs from SITE.business, use their name in the copy and say the header name is the one chosen at signup and can't be changed here yet.
-Actions:
+Extra actions for this:
 {"type":"replace_page","pageId":"p1","sections":[{"sectionType":"hero","data":{...}}, ...]}   (the page shows only these; old sections are hidden, not deleted)
 {"type":"hide_item","id":"v1"}   (takes a service or FAQ off the site, kept in Content)
+`;
+
+const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
+Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
+Actions:
+{"type":"set_hero","variant":"static"|"slider","heading":"...","subheading":"...","imageId":"img1","slides":[{"heading":"...","subheading":"..."}]}   (the big banner at the top; send only what changes; a slider needs "slides" with 1-3 EXTRA slides)
 {"type":"add_section","pageId":"p1","sectionType":"...","data":{...}}   (goes to the bottom; add "position" only to place it elsewhere, 0 = top)
 {"type":"update_section","sectionId":"s-1a2b3","data":{only the keys that change}}
 {"type":"show_section","sectionId":"s-1a2b3","visible":false}
@@ -176,6 +183,8 @@ Pictures: only ids listed in SITE.images; if that list is empty, leave "image" o
 Button = {label, href:{"kind":"page","pageId":"p2"}} or {label, href:{"kind":"url","url":"https://… or mailto:… or tel:…"}}
 Fonts: Inter, DM Sans, Poppins, Montserrat, Open Sans, Lato, Playfair Display, Lora, Merriweather.
 Limits: headings 120 characters, short text 500, button labels 40.
+Do ONLY what was asked and leave everything else exactly as it is. For the banner or hero (picture, slider, static, headline) use set_hero alone.
+"Layout" or "design" means set_template (classic, storefront, creative); SITE.template is the current one, so pick a different one if they don't name it.
 Rules: use only ids listed in SITE. Sections are listed top to bottom; one added by an earlier message is already listed, so copy its id from SITE and never make one up. Never invent testimonials, reviews, team members, prices, awards, phone numbers or addresses; ask for them instead.
 You cannot manage payments, billing, staff, domains or passwords; say where in the dashboard to do it. For risky actions, tell the user to press the button to confirm; never say it is done. If the request is unclear, ask and send no actions.
 The user never sees ids: never mention or ask for one. Find what they mean from its type, position or wording ("the one you just added" at the bottom is the last section). Ask only if several really fit, and describe them in plain words.
@@ -210,6 +219,19 @@ async function reach(url: string, init: () => RequestInit): Promise<Response> {
       throw new BuilderError(502, "I couldn't reach the AI service. Check your internet and try again.");
     }
   }
+}
+
+// Small requests must never wipe or restyle the site, whatever the model proposes.
+const WANTS_REBUILD = /\b(build|rebuild|redesign|redo|start (over|again|afresh)|from scratch|amazing|remove (all|everything|the old|the whole)|new (website|site)|business (is|sells|name))\b|\b(make|create|design)\b.{0,30}\b(website|site)\b/i;
+const WANTS_DESIGN = /layout|design|template|style|look|theme/i;
+const WANTS_COLOURS = /colou?r|font|theme|brand|design|style|look|green|red|blue|black|white|gold|orange|purple|pink|brown|yellow/i;
+
+function allowed(action: Json, message: string): boolean {
+  if (WANTS_REBUILD.test(message)) return true;
+  if (action.type === "replace_page" || action.type === "hide_item") return false;
+  if (action.type === "set_template") return WANTS_DESIGN.test(message);
+  if (action.type === "set_theme") return WANTS_COLOURS.test(message);
+  return true;
 }
 
 async function askModel(system: string, turns: ChatTurn[]): Promise<{ reply: string; actions: Json[] }> {
@@ -314,6 +336,7 @@ export async function runBuilder(
     ids.swap(
       {
         business: businessName,
+        template: site.templateKey,
         theme: { ...site.theme, logo: undefined },
         contact: site.settings.contact,
         pages: pageList.items.map((page, index) => ({ id: `p${index + 1}`, title: page.title })),
@@ -335,7 +358,11 @@ export async function runBuilder(
     (_key, value: unknown) => (typeof value === "string" && value.length > 300 ? `${value.slice(0, 300)}…` : value),
   );
 
-  const answer = await askModel(`${INSTRUCTIONS}\nSITE: ${snapshot}`, [...history, { role: "user", content: message }]);
+  const rebuild = WANTS_REBUILD.test(message);
+  const answer = await askModel(`${INSTRUCTIONS}\n${rebuild ? REBUILD_GUIDE : ""}SITE: ${snapshot}`, [...history, { role: "user", content: message }]);
+  const actions = answer.actions.filter((action) => allowed(action, message));
+  const get = <T>(path: string) => call<T>(caller, path);
+  const before = actions.length > 0 ? await readDraft(get) : null;
   const changes: string[] = [];
   const failed: string[] = [];
   const added: string[] = [];
@@ -345,7 +372,7 @@ export async function runBuilder(
   const contactPageId = (pageList.items.find((page) => page.slug === "contact") ?? current)?.id;
 
   // One at a time: later actions can depend on earlier ones.
-  for (const action of answer.actions) {
+  for (const action of actions) {
     const sectionId = ids.real(action.sectionId);
     const section = sectionId ? sections.get(sectionId) : undefined;
     const data = isJson(action.data) ? (dropInvented(ids.swap(action.data, "real")) as Json) : {};
@@ -364,6 +391,42 @@ export async function runBuilder(
           // A later move must list every section on the page, including this one.
           if (pageId === current?.id) order.splice(position ?? order.length, 0, created.id);
           added.push(`${String(action.sectionType)} section s-${created.id.slice(-5)}`);
+          break;
+        }
+        case "set_hero": {
+          if (!current) throw new BuilderError(404, "There's no page to change");
+          let hero = detail.sections.find((item) => item.type === "hero" && item.visible);
+          label = "Updated the banner";
+          const old = hero && Array.isArray(hero.data.slides) ? hero.data.slides.filter(isJson) : [];
+          const first: Json = { ...(old[0] ?? { heading: businessName }) };
+          if (typeof action.heading === "string" && action.heading) first.heading = text(action.heading, 120);
+          if (typeof action.subheading === "string") first.subheading = text(action.subheading, 500);
+          // "Use the picture I uploaded" works even if the model names it wrongly.
+          const wantsPicture = action.imageId !== undefined || /image|photo|picture|upload/i.test(message);
+          const mediaId = ids.real(action.imageId) ?? (wantsPicture ? attachments.at(-1)?.id : undefined);
+          if (mediaId) first.image = { mediaId, alt: businessName || "Banner picture" };
+          const variant = action.variant === "slider" || action.variant === "static" ? action.variant : ((hero?.data.variant as string | undefined) ?? "static");
+          let slides = [first, ...old.slice(1)];
+          if (variant === "slider") {
+            const extra = Array.isArray(action.slides) ? action.slides.filter(isJson) : [];
+            for (const slide of extra) {
+              const heading = text(slide.heading, 120);
+              if (!heading || slides.some((item) => item.heading === heading) || slides.length >= 5) continue;
+              const picture = ids.real(slide.imageId);
+              slides.push({
+                heading,
+                subheading: text(slide.subheading, 500),
+                ...(picture ? { image: { mediaId: picture, alt: heading } } : first.image ? { image: first.image } : {}),
+              });
+            }
+            if (slides.length < 2) slides.push({ ...first, heading: `Welcome to ${businessName}` });
+          } else {
+            slides = [first];
+          }
+          const next = { variant, slides };
+          if (hero) await call(caller, `/sections/${hero.id}`, "PATCH", { data: next });
+          else hero = await call<Section>(caller, `/pages/${current.id}/sections`, "POST", { type: "hero", data: next, position: 0 });
+          hero.data = next;
           break;
         }
         case "replace_page": {
@@ -542,7 +605,8 @@ export async function runBuilder(
         ? "I couldn't do that."
         : answer.reply;
   const memory = added.length > 0 ? `${reply} [added: ${added.join(", ")}]` : reply;
-  return { reply, changes, failed, confirm, memory };
+  const undo = before && changes.length > 0 ? undoSteps(before, await readDraft(get)) : [];
+  return { reply, changes, failed, confirm, memory, undo };
 }
 
 /** Throws unless the cookie belongs to a signed-in user. */

@@ -2,6 +2,7 @@
 // default, and `in-data-[template=…]` classes restyle it for Storefront and Creative.
 import type { ReactNode } from "react";
 import type { LivePostSummary, LiveSnapshot, SectionType, sectionRegistry } from "@brandloomia/shared";
+import { HeroSlider } from "./hero-slider";
 import { CtaLink, hrefFor, Picture, Prose } from "./parts";
 
 type Data<T extends SectionType> = (typeof sectionRegistry)[T]["schema"]["_output"];
@@ -32,31 +33,36 @@ const grid = "grid gap-5 sm:grid-cols-2 lg:grid-cols-3";
 
 function Hero({ data, ctx, first }: { data: Data<"hero">; ctx: Context; first: boolean }) {
   const Title = first ? "h1" : "h2";
-  // Storefront: a bold colour band. Creative: oversized, left-aligned type.
+  // Storefront: a bold colour band. Creative: oversized, left-aligned type. A slide with a
+  // picture becomes a full-width banner with the words over it, in every design.
   const look = ctx.site.templateKey;
-  const center = look === "classic" ? "mx-auto max-w-3xl text-center" : look === "creative" ? "max-w-5xl" : "max-w-2xl";
-  return (
-    <section className="relative overflow-hidden in-data-[template=storefront]:bg-(--p) in-data-[template=storefront]:text-(--on-p)" aria-roledescription={data.slides.length > 1 ? "carousel" : undefined}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 in-data-[template=creative]:hidden in-data-[template=storefront]:hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)] bg-[radial-gradient(60%_70%_at_85%_10%,color-mix(in_srgb,var(--p)_22%,transparent),transparent),radial-gradient(50%_60%_at_0%_100%,color-mix(in_srgb,var(--s)_14%,transparent),transparent)]" />
-      <div className="relative flex snap-x snap-mandatory overflow-x-auto">
-        {data.slides.map((slide, index) => {
-          const hasImage = Boolean(slide.image && ctx.site.media[slide.image.mediaId]);
-          return (
-            <div key={index} className="w-full shrink-0 snap-center">
-              <div className={`${wrap} grid items-center gap-12 py-20 sm:py-32 in-data-[template=storefront]:py-14 in-data-[template=storefront]:sm:py-20 ${hasImage ? "lg:grid-cols-2" : ""}`}>
-                <div className={hasImage ? "" : center}>
-                  <Title className={`${display} text-[2.6rem] font-bold leading-[1.04] sm:text-6xl lg:text-7xl in-data-[template=creative]:font-medium in-data-[template=creative]:sm:text-7xl in-data-[template=creative]:lg:text-[6.5rem]`}>{slide.heading}</Title>
-                  {slide.subheading ? <p className="mt-6 max-w-2xl text-lg leading-relaxed text-neutral-600 sm:text-xl in-data-[template=classic]:mx-auto in-data-[template=storefront]:text-(--on-p) in-data-[template=storefront]:opacity-90">{slide.subheading}</p> : null}
-                  {slide.cta ? <div className="mt-9"><CtaLink variant={look === "storefront" ? "light" : undefined} label={slide.cta.label} href={hrefFor(slide.cta.href, ctx.site)} /></div> : null}
-                </div>
-                {hasImage ? <Picture id={slide.image?.mediaId} alt={slide.image?.alt} site={ctx.site} eager={index === 0} className="aspect-[4/5] w-full rounded-[2rem] object-cover shadow-2xl sm:aspect-square" /> : null}
-              </div>
-            </div>
-          );
-        })}
+  const align = look === "classic" ? "mx-auto max-w-3xl text-center" : look === "creative" ? "max-w-5xl" : "max-w-2xl";
+  const slides = data.slides.map((slide, index) => {
+    const banner = Boolean(slide.image && ctx.site.media[slide.image.mediaId]);
+    return (
+      <div
+        key={index}
+        className={`relative flex w-full items-center overflow-hidden ${banner ? "min-h-[32rem] bg-neutral-900 text-white sm:min-h-[40rem]" : "in-data-[template=storefront]:bg-(--p) in-data-[template=storefront]:text-(--on-p)"}`}
+      >
+        {banner ? (
+          <>
+            <Picture id={slide.image?.mediaId} alt={slide.image?.alt} site={ctx.site} eager={index === 0} sizes="100vw" className="absolute inset-0 h-full w-full object-cover" />
+            <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/25" />
+          </>
+        ) : (
+          <div aria-hidden className="pointer-events-none absolute inset-0 in-data-[template=creative]:hidden in-data-[template=storefront]:hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)] bg-[radial-gradient(60%_70%_at_85%_10%,color-mix(in_srgb,var(--p)_22%,transparent),transparent),radial-gradient(50%_60%_at_0%_100%,color-mix(in_srgb,var(--s)_14%,transparent),transparent)]" />
+        )}
+        <div className={`${wrap} relative py-20 sm:py-32`}>
+          <div className={align}>
+            <Title className={`${display} text-[2.6rem] font-bold leading-[1.04] sm:text-6xl lg:text-7xl in-data-[template=creative]:font-medium in-data-[template=creative]:lg:text-[6.5rem]`}>{slide.heading}</Title>
+            {slide.subheading ? <p className="mt-6 max-w-2xl text-lg leading-relaxed opacity-85 sm:text-xl in-data-[template=classic]:mx-auto">{slide.subheading}</p> : null}
+            {slide.cta ? <div className="mt-9"><CtaLink variant={banner || look === "storefront" ? "light" : undefined} label={slide.cta.label} href={hrefFor(slide.cta.href, ctx.site)} /></div> : null}
+          </div>
+        </div>
       </div>
-    </section>
-  );
+    );
+  });
+  return <section>{slides.length > 1 ? <HeroSlider slides={slides} /> : slides}</section>;
 }
 
 function About({ data, ctx }: { data: Data<"about">; ctx: Context }) {

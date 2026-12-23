@@ -27,6 +27,10 @@ The prompt forbids inventing testimonials, people, prices or contact details; th
 
 Page, section, theme and contact edits stay in the draft until the site is published. Services, FAQs, testimonials and team members are records: they appear on the site at the next publish.
 
+## Safety for small requests
+
+Whole-page rebuilds, hiding records and restyling are accepted only when the message asks for them (a word check in `ai-builder.ts`), so "make the banner static" can't wipe the site. The last change can be undone: the draft is read before and after, and the browser applies the difference in reverse.
+
 ## Provider and privacy
 
 Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.
