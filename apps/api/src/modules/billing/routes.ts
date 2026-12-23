@@ -49,7 +49,7 @@ export const billingRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) =>
-      reply.code(201).send(await checkout.startCheckout(serviceContext(request), app.gateway, app.appConfig.appUrl, request.body)),
+      reply.code(201).send(await checkout.startCheckout(serviceContext(request), await app.payments.get(request.log), app.appConfig.appUrl, request.body)),
   );
 
   app.get(

@@ -12,6 +12,10 @@ export const ERROR_CODES = [
   'NOT_FOUND',
   'CONFLICT',
   'BUSINESS_RULE',
+  // Storefront checkout (SHOP-3): the store has no verified payout account (ADR-0007).
+  'STORE_NOT_ACCEPTING_PAYMENTS',
+  // Storefront cart/checkout: not enough stock; details.items lists the lines.
+  'OUT_OF_STOCK',
   'RATE_LIMITED',
   'INTERNAL_ERROR',
   'SERVICE_UNAVAILABLE',

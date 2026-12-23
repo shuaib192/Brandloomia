@@ -209,6 +209,21 @@ Server-side only, over the internal network (`/internal/*` isn't routed by Caddy
 
 Cart, customer account and checkout pages are **dynamic** (never cached).
 
+### Storefront API (SHOP-1, SHOP-3; tenant from Host)
+
+All answer 404 unless the store is open: an entitlement, the `ecommerce` feature and a published site. Responses carry `cache-control: no-store`; product pages are cached by `web` with the product tags above. Products are live data (not part of the snapshot): saving an **active** product revalidates its tags at once.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /storefront/categories` | Active categories with their images. |
+| `GET /storefront/products?category&featured&q&cursor&limit` | Active products, newest first; `category` is a slug and includes its subcategories. Prices are what the customer pays now. |
+| `GET /storefront/products/:slug` | One active product with its active variants. |
+| `GET /storefront/cart`, `POST /storefront/cart/items`, `PATCH`/`DELETE /storefront/cart/items/:itemId` | Guest cart in the `bl_cart` cookie, re-priced on every read (PAYMENTS.md#implemented-tenant-commerce). |
+| `GET /storefront/shipping-options?country&state` | Methods whose zone covers the address, priced for the current cart. |
+| `POST /storefront/checkout` | Creates the pending order and returns the Paystack `redirectUrl`. |
+| `GET /storefront/orders/:reference` | The order page after Paystack returns (the reference is the secret). Works on any active tenant host, even after the store closes. |
+| `GET /storefront/account/orders` | The logged-in customer's orders (`bl_cust`). |
+
 ---
 
 ## SEO (SITE-5, SITE-10, SITE-11)

@@ -146,6 +146,16 @@ Served by `apps/api/src/modules/admin` on the admin host only (`admin.<root>`; 4
 | `POST /admin/admins/:adminId/password` `{ password }` | Set another admin's password (not your own: 422, use password change). Clears lockout, ends their sessions; audited. |
 | `POST /admin/tenants/:tenantId/impersonations` `{ reason }` | ADM-1. Returns `{ url, expiresAt }`; audited with the reason. Tenant must be active. |
 | `POST /admin/users/:userId/password-reset` | ADM-1: emails the user a normal reset link; audited. |
+| `GET /admin/tenants?q=&status=&flagged=&cursor=&limit=` | ADM-1. Newest first. `q` matches name, slug or owner email. Each row has the owner, current plan and phishing `flags`. |
+| `GET /admin/tenants/:tenantId` | Members, domains, site status, last 10 memberships and invoices, payout account (last 4 digits only). |
+| `POST /admin/tenants` `{ name, slug, owner: { email, name? }, planKey?, note? }` | MVP-SCOPE "admin can create a tenant and assign a plan". A new email gets a password-less account and a "set your password" email (the reset link; it also verifies the email). An existing user who owns no business is reused; one who owns one → 409 (one business per owner in v1). No `planKey`: the normal trial. Audited as `tenant.created` with the admin as actor. |
+| `PUT /admin/tenants/:tenantId/status` `{ status: active\|suspended\|banned, reason }` | ADM-1 ban/unban. Not active → public site 404 (neutral), dashboard, API and impersonation refused; nothing deleted. `banned` = abuse, same effect as `suspended`. Clears the host cache and revalidates the web cache. 422 for `deleted`. Audited with the reason. |
+| `GET`/`PUT /admin/flag-words` | Phishing watch list (SECURITY.md); default list of Nigerian banks, fintechs and big brands. Audited. |
+| `GET`/`PUT`/`DELETE /admin/payment-gateway` | ADM-3, see [PAYMENTS.md](./PAYMENTS.md#platform-paystack-key-adm-3). Never returns the key. |
+| `GET`/`PUT /admin/marketing-seo` | ADM-7: default title, title template, description, share image, Twitter handle, indexing switch, sitemap exclusions. The marketing site reads it from public `GET /marketing/seo`. **Proposed** contract (the web side isn't built). |
+| `GET /admin/stats` | ADM-8 (basic): tenants by status, new in 7/30 days, tenants by plan status, MRR and subscription revenue per currency (minor units). MRR counts `active` memberships; yearly = price ÷ 12. |
+| `GET /admin/audit-logs?tenantId=&actorType=&actorId=&action=` | ADM-9. Newest first; `action` exact or a prefix ending in `.`. |
+| `GET /admin/email-failures`, `POST /admin/email-failures/:jobId/retry` | NOT-4. `email.send` jobs that failed every retry (kept 7 days in Redis). Recipient, subject and error only, never the body (it may hold a one-time link). Retry is audited. |
 
 First admin: `ADMIN_EMAIL=… ADMIN_NAME=… ADMIN_PASSWORD=… pnpm --filter @brandloomia/api admin:create`.
 

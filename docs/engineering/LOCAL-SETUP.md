@@ -43,7 +43,7 @@ Fill in at least:
 | `REDIS_URL` | `redis://localhost:6379` |
 | `ROOT_DOMAIN` | `localhost:3000` |
 | `SESSION_SECRET` | any long random string (`openssl rand -hex 32`) |
-| `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`) |
+| `ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts the Paystack key admins save (ADM-3). Optional locally (without it the admin console can't save the key); required in staging/production. |
 | `EMAIL_PROVIDER` | `console` (logs that an email was sent), or `smtp` to deliver to Mailpit and read it at http://localhost:8025 |
 | `STORAGE_*` | not needed yet (see note below) |
 | `PAYSTACK_SECRET_KEY` | your **test** key (optional until you work on billing) |

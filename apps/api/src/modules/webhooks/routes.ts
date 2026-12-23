@@ -27,7 +27,7 @@ export const webhookRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const raw = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       const signature = request.headers['x-paystack-signature'];
-      const result = await handlePaystackWebhook(app.gateway, typeof signature === 'string' ? signature : undefined, raw, request.log);
+      const result = await handlePaystackWebhook(await app.payments.get(request.log), typeof signature === 'string' ? signature : undefined, raw, request.log);
       return reply.code(result.status).send({ received: result.status === 200, outcome: result.outcome });
     },
   );

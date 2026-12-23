@@ -1401,6 +1401,7 @@ model Cart {
   tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items    CartItem[]
+  orders   Order[]
 
   @@index([tenantId, customerId, status])
   @@index([status, expiresAt])
@@ -1451,6 +1452,9 @@ model Order {
   couponCode         String?
   shippingMethodId   String?     @db.Uuid
   shippingMethodName String?
+  // The cart this order was placed from: marked converted when the payment is verified, so an
+  // abandoned payment leaves the customer's cart as it was (SHOP-3).
+  cartId             String?     @db.Uuid
   shippingAddress    Json? // Zod: Address snapshot
   billingAddress     Json?
   customerNote       String?
@@ -1468,6 +1472,7 @@ model Order {
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
   shippingMethod    ShippingMethod?    @relation(fields: [shippingMethodId], references: [id], onDelete: SetNull)
+  cart              Cart?              @relation(fields: [cartId], references: [id], onDelete: SetNull)
   items             OrderItem[]
   payments          Payment[]
   events            OrderEvent[]

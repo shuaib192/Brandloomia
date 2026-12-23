@@ -36,6 +36,51 @@ export async function enqueue<N extends JobName>(
   return job.id;
 }
 
+export interface FailedJob {
+  id: string;
+  name: string;
+  data: unknown;
+  failedReason: string;
+  attemptsMade: number;
+  timestamp: number;
+  finishedOn: number | null;
+}
+
+/**
+ * Failed jobs of one name, newest first (NOT-4). BullMQ pages over every failed job, so this
+ * scans in batches and returns `limit` matches after skipping `offset`.
+ */
+export async function listFailedJobs(name: JobName, offset: number, limit: number): Promise<{ jobs: FailedJob[]; more: boolean }> {
+  const q = getQueue();
+  const total = await q.getFailedCount();
+  const matches: FailedJob[] = [];
+  const BATCH = 200;
+  for (let start = 0; start < total && matches.length <= offset + limit; start += BATCH) {
+    const jobs = await q.getFailed(start, start + BATCH - 1);
+    for (const j of jobs) {
+      if (j.name !== name || !j.id) continue;
+      matches.push({
+        id: j.id,
+        name: j.name,
+        data: j.data,
+        failedReason: j.failedReason,
+        attemptsMade: j.attemptsMade,
+        timestamp: j.timestamp,
+        finishedOn: j.finishedOn ?? null,
+      });
+    }
+  }
+  return { jobs: matches.slice(offset, offset + limit), more: matches.length > offset + limit };
+}
+
+/** Puts a failed job back on the queue. False when it isn't a failed job of that name. */
+export async function retryFailedJob(name: JobName, id: string): Promise<boolean> {
+  const job = await getQueue().getJob(id);
+  if (!job || job.name !== name || !(await job.isFailed())) return false;
+  await job.retry('failed');
+  return true;
+}
+
 export async function closeQueue(): Promise<void> {
   await queue?.close();
   connection?.disconnect();

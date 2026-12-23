@@ -10,6 +10,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../../lib/errors.js';
 import type { GatewayEvent, PaymentGateway } from '../../payments/gateway.js';
 import { fulfilSubscription } from '../billing/fulfil-service.js';
+import { fulfilOrder } from '../orders/fulfil-service.js';
 
 export type WebhookResult = { status: 200 | 401; outcome: string };
 
@@ -105,7 +106,18 @@ export async function handlePaystackWebhook(
       return await finish('processed', outcome, { tenantId: invoice.tenantId });
     }
 
-    // BL-ORD/BL-BKG/BL-DON arrive with commerce (later steps).
+    if (reference.startsWith(REFERENCE_PREFIX.order)) {
+      // Cross-tenant lookup only: which tenant owns this order. The work runs tenant-scoped.
+      const order = await getPrismaAdmin().order.findUnique({ where: { reference }, select: { tenantId: true } });
+      if (!order) return await finish('ignored', 'unknown-reference');
+      await prisma.webhookEvent.update({ where: { id: stored.id }, data: { tenantId: order.tenantId } });
+      const verified = await gateway.verifyPayment(reference);
+      const outcome = await fulfilOrder(order.tenantId, reference, verified, log);
+      if (outcome === 'mismatch') return await finish('failed', outcome, { tenantId: order.tenantId, error: 'amount or currency mismatch' });
+      return await finish('processed', outcome, { tenantId: order.tenantId });
+    }
+
+    // BL-BKG/BL-DON arrive with bookings and donations (v1.1+).
     return await finish('ignored', 'unhandled-reference');
   } catch (err) {
     // Not marked processed, so Paystack's retry (it retries non-2xx) runs it again.

@@ -6,6 +6,8 @@ import { buildApp } from '../app.js';
 import { apiDocsEnabled, loadEnv } from '../config.js';
 import { API_TAGS } from './openapi.js';
 
+const TEST_KEY = Buffer.alloc(32, 7).toString('base64');
+
 interface OpenApiDoc {
   paths: Record<string, Record<string, { tags?: string[]; responses: Record<string, unknown> }>>;
   components: { schemas: Record<string, unknown> };
@@ -52,7 +54,7 @@ describe('OpenAPI docs', () => {
   });
 
   it('declares the public tags and hides /internal/* routes', () => {
-    expect(spec.tags.map((t) => t.name)).toEqual(['system', 'auth', 'tenants', 'staff', 'customers', 'admin', 'billing', 'site', 'media', 'webhooks', 'content']);
+    expect(spec.tags.map((t) => t.name)).toEqual(['system', 'auth', 'tenants', 'staff', 'customers', 'admin', 'billing', 'site', 'media', 'webhooks', 'content', 'marketing', 'shop', 'orders', 'storefront']);
     expect(Object.keys(spec.paths).some((p) => p.startsWith('/internal'))).toBe(false);
   });
 
@@ -77,6 +79,12 @@ describe('OpenAPI docs gating', () => {
     [{ NODE_ENV: 'production' }, false], // APP_ENV unset in prod → fail closed
     [{ NODE_ENV: 'development' }, true],
   ])('apiDocsEnabled(%o) → %s', (env, expected) => {
-    expect(apiDocsEnabled(loadEnv(env))).toBe(expected);
+    expect(apiDocsEnabled(loadEnv({ ...env, ENCRYPTION_KEY: TEST_KEY }))).toBe(expected);
+  });
+
+  it('refuses to start outside development without a valid ENCRYPTION_KEY', () => {
+    expect(() => loadEnv({ APP_ENV: 'staging', NODE_ENV: 'production' })).toThrow(/ENCRYPTION_KEY/);
+    expect(() => loadEnv({ APP_ENV: 'production', NODE_ENV: 'production', ENCRYPTION_KEY: 'change-me-32-random-bytes-base64' })).toThrow(/ENCRYPTION_KEY/);
+    expect(() => loadEnv({ APP_ENV: 'development' })).not.toThrow();
   });
 });
