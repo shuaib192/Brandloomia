@@ -23,7 +23,9 @@ export const JobPayloads = {
   'media.process-image': z.object({ tenantId: Id, mediaAssetId: Id }),
   'media.cleanup': z.object({}),
   // No postId: the whole site (publish, unpublish). With postId: that post and the post list.
-  'site.revalidate': z.object({ tenantId: Id, postId: Id.optional() }),
+  // No postId/productIds: the whole site. postId: that post and the post list. productIds: those
+  // products and the product lists (saved, or stock changed on payment).
+  'site.revalidate': z.object({ tenantId: Id, postId: Id.optional(), productIds: z.array(Id).min(1).max(50).optional() }),
   'tenant.hard-delete': z.object({ tenantId: Id }),
   'domain.recheck': z.object({ domainId: Id }),
 } as const;

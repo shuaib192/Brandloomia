@@ -29,8 +29,8 @@ The biggest risks for a multi-tenant builder, in order:
 - SVG uploads sanitized; other files type-checked by magic bytes.
 - Analytics = **IDs only** (GA4, Pixel), not script snippets.
 - Content Security Policy on tenant sites allowing only our domains + GA/Meta domains.
-- Abuse handling: admin can suspend a tenant instantly (site shows neutral page). Add a "Report this site" link in the footer of sites on a trial.
-- Watch for phishing: flag new tenants whose name/slug contains bank or brand names (simple word list in admin).
+- Abuse handling: admin can suspend a tenant instantly (site shows neutral page). Add a "Report this site" link in the footer of sites on a trial. **Implemented:** `PUT /admin/tenants/:id/status` (`suspended`/`banned`, reason required, audited); the site 404s and the dashboard closes ([AUTH.md](./AUTH.md#admin-api-implemented)). The "Report this site" link is not built.
+- Watch for phishing: flag new tenants whose name/slug contains bank or brand names (simple word list in admin). **Implemented:** `GET`/`PUT /admin/flag-words`, `flags` on each tenant and `?flagged=true` on the tenant list.
 
 ### Accounts & sessions
 - Argon2id, rate limits, lockouts, hashed session tokens, host-only cookies. → [AUTH.md](./AUTH.md)

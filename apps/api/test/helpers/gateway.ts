@@ -1,7 +1,7 @@
 // A fake Paystack for tests (PAYMENTS.md#testing-payments): records initializations, lets a
 // test decide what verifyPayment answers, and signs webhook bodies with the real HMAC check.
 import { createHmac } from 'node:crypto';
-import type { InitializeInput, PaymentGateway, VerifiedPayment } from '../../src/payments/gateway.js';
+import { GatewayError, type InitializeInput, type PaymentGateway, type SubaccountInput, type VerifiedPayment } from '../../src/payments/gateway.js';
 import { createPaystackGateway } from '../../src/payments/paystack.js';
 
 export const FAKE_SECRET = 'sk_test_fake_secret_for_tests';
@@ -11,6 +11,7 @@ export function createFakeGateway() {
   const verified = new Map<string, VerifiedPayment>();
   const initialized: InitializeInput[] = [];
   const state = { failInitialize: false, failVerify: false };
+  const subaccounts: { code: string; input: SubaccountInput }[] = [];
   let n = 0;
 
   const gateway: PaymentGateway = {
@@ -26,12 +27,33 @@ export function createFakeGateway() {
     },
     verifyWebhook: (signature, raw) => real.verifyWebhook(signature, raw),
     parseWebhook: (raw) => real.parseWebhook(raw),
+    async listBanks() {
+      return [
+        { name: 'Zenith Bank', code: '057' },
+        { name: 'Access Bank', code: '044' },
+      ];
+    },
+    // Account numbers starting with 0 don't exist (Paystack answers 422).
+    async resolveAccount(_bankCode, accountNumber) {
+      if (accountNumber.startsWith('0')) throw new GatewayError('Could not resolve account name', 422);
+      return { accountName: `ACCOUNT ${accountNumber.slice(-4)}` };
+    },
+    async createSubaccount(input) {
+      n += 1;
+      const code = `ACCT_test${n}`;
+      subaccounts.push({ code, input });
+      return { subaccountCode: code };
+    },
+    async updateSubaccount(code, input) {
+      subaccounts.push({ code, input });
+    },
   };
 
   return {
     gateway,
     initialized,
     state,
+    subaccounts,
     /** What Paystack's verify will say about this reference. */
     pay(reference: string, overrides: Partial<VerifiedPayment> = {}) {
       const init = initialized.find((i) => i.reference === reference);

@@ -148,7 +148,7 @@ export async function buildSnapshot(tx: Tx, storage: ObjectStorage | null, mode:
 
 /** Ask the web app to drop its cached pages, after the transaction committed. A failure is
  *  logged, not thrown: the publish itself succeeded and the job retries on its own. */
-async function revalidate(ctx: ServiceContext, payload: { tenantId: string; postId?: string }): Promise<void> {
+async function revalidate(ctx: Pick<ServiceContext, 'log'>, payload: { tenantId: string; postId?: string; productIds?: string[] }): Promise<void> {
   try {
     await enqueue('site.revalidate', payload);
   } catch (err) {

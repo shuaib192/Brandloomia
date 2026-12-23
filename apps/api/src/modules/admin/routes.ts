@@ -4,6 +4,22 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { requireAdmin, requireAdminHost } from '../../plugins/guards.js';
 import { API_TAGS } from '../../plugins/openapi.js';
 import {
+  AdminCreateTenantInput,
+  AdminTenantDetail,
+  AdminTenantList,
+  AdminTenantListQuery,
+  AuditLogList,
+  AuditLogQuery,
+  EmailFailureList,
+  EmailFailureQuery,
+  FlagWords,
+  FlagWordsResponse,
+  JobIdParams,
+  MarketingSeo,
+  PaymentGatewayStatus,
+  PlatformStats,
+  SetPaymentGatewayInput,
+  SetTenantStatusInput,
   AdminIdParams,
   AdminListResponse,
   AdminLoginInput,
@@ -26,7 +42,10 @@ import {
   UpdateAdminInput,
   UserIdParams,
 } from './schemas.js';
+import * as consoleService from './console-service.js';
+import { flagWords, setFlagWords } from './flag-words.js';
 import * as plans from './plans-service.js';
+import * as tenants from './tenants-service.js';
 import * as admin from './service.js';
 
 const tags = [API_TAGS.admin];
@@ -257,5 +276,225 @@ export const adminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) =>
       reply.code(201).send(await plans.assignMembership(actor(request), request.params.tenantId, request.body)),
+  );
+
+  // ─── Tenants (ADM-1) ───────────────────────────────────────────────────────
+
+  app.get(
+    '/admin/tenants',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'List and search tenants (ADM-1)',
+        description: 'Newest first. `q` matches the name, slug or owner email. `flagged=true` lists tenants whose name or slug contains a word from the phishing list.',
+        querystring: AdminTenantListQuery,
+        response: { 200: AdminTenantList, ...errors },
+      },
+    },
+    async (request) => tenants.listTenants(request.query),
+  );
+
+  app.post(
+    '/admin/tenants',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Create a business for an owner',
+        description:
+          'MVP-SCOPE: admin creates a tenant and can assign a plan. A new owner email gets an account and an email to set a password; an existing user who owns no business is reused (409 if they own one). Without `planKey` the business starts on the trial. Audited.',
+        body: AdminCreateTenantInput,
+        response: { 201: AdminTenantDetail, ...errors },
+      },
+    },
+    async (request, reply) =>
+      reply.code(201).send(await tenants.createTenant(actor(request), request.body, request.server.appConfig.rootDomain, request.server.appConfig.appUrl)),
+  );
+
+  app.get(
+    '/admin/tenants/:tenantId',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Tenant detail (ADM-1)',
+        description: 'Owner and staff, domains, site status, the last 10 memberships and invoices, and payout account (last 4 digits only).',
+        params: TenantIdParams,
+        response: { 200: AdminTenantDetail, ...errors },
+      },
+    },
+    async (request) => tenants.getTenant(request.params.tenantId),
+  );
+
+  app.put(
+    '/admin/tenants/:tenantId/status',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Suspend, ban or reactivate a tenant (ADM-1)',
+        description:
+          'Suspended and banned tenants: the public site returns 404 and the dashboard is closed; nothing is deleted. `banned` marks abuse. A reason is required and audited. 422 for a deleted tenant.',
+        params: TenantIdParams,
+        body: SetTenantStatusInput,
+        response: { 200: AdminTenantDetail, ...errors },
+      },
+    },
+    async (request) => tenants.setTenantStatus(actor(request), request.params.tenantId, request.body, request.log),
+  );
+
+  app.get(
+    '/admin/flag-words',
+    { preHandler: [requireAdmin], schema: { tags, summary: 'Phishing watch word list', response: { 200: FlagWordsResponse, ...errors } } },
+    async () => ({ words: await flagWords() }),
+  );
+
+  app.put(
+    '/admin/flag-words',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Replace the phishing watch word list',
+        description: 'Tenants whose name or slug contains one of these words are flagged in the tenant list (SECURITY.md). Lower-cased, de-duplicated. Audited.',
+        body: FlagWords,
+        response: { 200: FlagWordsResponse, ...errors },
+      },
+    },
+    async (request) => setFlagWords(actor(request), request.body),
+  );
+
+  // ─── Payment gateway (ADM-3) ───────────────────────────────────────────────
+
+  app.get(
+    '/admin/payment-gateway',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Platform Paystack key status (ADM-3)',
+        description: 'Where the key comes from, test or live, and its last 4 characters. The key itself is never returned.',
+        response: { 200: PaymentGatewayStatus, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => consoleService.getGatewayStatus(request.server.payments, request.log),
+  );
+
+  app.put(
+    '/admin/payment-gateway',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Save the platform Paystack secret key (ADM-3)',
+        description:
+          'Stored encrypted (AES-256-GCM) and used instead of PAYSTACK_SECRET_KEY, for checkout and webhook signatures. Takes effect at once on this server, within a minute on others. 503 if ENCRYPTION_KEY is not set. Audited (last 4 only).',
+        body: SetPaymentGatewayInput,
+        response: { 200: PaymentGatewayStatus, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => consoleService.setGatewayKey(actor(request), request.server.payments, request.body, request.log),
+  );
+
+  app.delete(
+    '/admin/payment-gateway',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Remove the saved Paystack key',
+        description: 'Falls back to PAYSTACK_SECRET_KEY from the server environment; with none, payments turn off. Audited.',
+        response: { 200: PaymentGatewayStatus, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => consoleService.clearGatewayKey(actor(request), request.server.payments, request.log),
+  );
+
+  // ─── Marketing SEO (ADM-7) ─────────────────────────────────────────────────
+
+  app.get(
+    '/admin/marketing-seo',
+    { preHandler: [requireAdmin], schema: { tags, summary: 'Marketing site SEO settings (ADM-7)', response: { 200: MarketingSeo, ...errors } } },
+    async () => consoleService.getMarketingSeo(),
+  );
+
+  app.put(
+    '/admin/marketing-seo',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Save marketing site SEO settings (ADM-7)',
+        description: 'Replaces all fields; omitted ones go back to their defaults. Audited.',
+        body: MarketingSeo,
+        response: { 200: MarketingSeo, ...errors },
+      },
+    },
+    async (request) => consoleService.setMarketingSeo(actor(request), request.body),
+  );
+
+  // ─── Stats (ADM-8), audit log (ADM-9), failed emails (NOT-4) ───────────────
+
+  app.get(
+    '/admin/stats',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Platform numbers (ADM-8, basic)',
+        description: 'Tenants by status, new tenants, tenants by plan status, MRR and subscription revenue per currency (minor units).',
+        response: { 200: PlatformStats, ...errors },
+      },
+    },
+    async () => consoleService.platformStats(),
+  );
+
+  app.get(
+    '/admin/audit-logs',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Audit log (ADM-9)',
+        description: 'Newest first. Filter by tenant, actor, or action (exact, or a prefix ending in `.` such as `admin.`).',
+        querystring: AuditLogQuery,
+        response: { 200: AuditLogList, ...errors },
+      },
+    },
+    async (request) => consoleService.listAuditLogs(request.query),
+  );
+
+  app.get(
+    '/admin/email-failures',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Emails that failed after every retry (NOT-4)',
+        description: 'Newest first; kept for 7 days. The body is never shown (it may hold a one-time link).',
+        querystring: EmailFailureQuery,
+        response: { 200: EmailFailureList, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request) => consoleService.listEmailFailures(request.query),
+  );
+
+  app.post(
+    '/admin/email-failures/:jobId/retry',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags,
+        summary: 'Send a failed email again (NOT-4)',
+        description: 'Links in it may have expired; for password links, send a fresh reset instead. Audited.',
+        params: JobIdParams,
+        response: { 202: MessageResponse, ...errors, 503: ErrorResponse },
+      },
+    },
+    async (request, reply) => {
+      await consoleService.retryEmail(actor(request), request.params.jobId);
+      return reply.code(202).send({ message: 'Queued again' });
+    },
   );
 };

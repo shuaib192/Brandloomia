@@ -6,13 +6,14 @@ import { buildApp } from '../../src/app.js';
 import { createSession } from '../../src/auth/sessions.js';
 import type { ObjectStorage } from '../../src/lib/storage.js';
 import type { PaymentGateway } from '../../src/payments/gateway.js';
+import type { GatewayProvider } from '../../src/payments/provider.js';
 
 export const ROOT = 'brandloomia.test';
 export const DASHBOARD = `app.${ROOT}`;
 
 /** App with a /__test/whoami probe route that reports the resolved context. */
 export async function buildTestApp(
-  options: { rateLimit?: boolean; storage?: ObjectStorage; gateway?: PaymentGateway } = {},
+  options: { rateLimit?: boolean; storage?: ObjectStorage; gateway?: PaymentGateway; payments?: GatewayProvider } = {},
 ): Promise<FastifyInstance> {
   const app = await buildApp({
     logLevel: 'silent',
@@ -20,6 +21,7 @@ export async function buildTestApp(
     rateLimit: options.rateLimit ?? false,
     storage: options.storage ?? null,
     gateway: options.gateway ?? null,
+    ...(options.payments ? { payments: options.payments } : {}),
   });
   app.get('/__test/whoami', async (request) => ({
     host: request.hostInfo,

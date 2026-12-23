@@ -31,6 +31,20 @@ export async function sendPasswordResetEmail(to: string, appUrl: string, token: 
   );
 }
 
+/** An admin created a business for this person (they have no password yet). */
+export async function sendAccountCreatedEmail(to: string, appUrl: string, token: string, businessName: string): Promise<void> {
+  const link = `${appUrl}/reset-password?token=${encodeURIComponent(token)}`;
+  await enqueue(
+    'email.send',
+    {
+      to,
+      subject: 'Your Brandloomia account is ready',
+      text: `The Brandloomia team has set up "${businessName}" for you.\n\nChoose a password to sign in (this link expires in 1 hour):\n${link}\n\nIf it has expired, use "Forgot password" on the login page with this email address.`,
+    },
+    TOKEN_EMAIL,
+  );
+}
+
 export async function sendPasswordChangedEmail(to: string): Promise<void> {
   await enqueue('email.send', {
     to,

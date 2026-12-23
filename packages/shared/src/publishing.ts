@@ -158,13 +158,17 @@ export const cacheTags = {
   site: (tenantId: string) => `tenant:${tenantId}`,
   posts: (tenantId: string) => `tenant:${tenantId}:posts`,
   post: (tenantId: string, postId: string) => `tenant:${tenantId}:post:${postId}`,
+  products: (tenantId: string) => `tenant:${tenantId}:products`,
+  product: (tenantId: string, productId: string) => `tenant:${tenantId}:product:${productId}`,
 };
 
-/** Tags a `site.revalidate` job drops: the whole site, or one post and the post list. */
-export function revalidationTags(job: { tenantId: string; postId?: string | undefined }): string[] {
+/** Tags a `site.revalidate` job drops: the whole site, one post and the post list, or some
+ *  products and the product lists (SITE-BUILDER.md#publishing-and-caching). */
+export function revalidationTags(job: { tenantId: string; postId?: string | undefined; productIds?: string[] | undefined }): string[] {
+  if (job.productIds?.length) return [cacheTags.products(job.tenantId), ...job.productIds.map((id) => cacheTags.product(job.tenantId, id))];
   return job.postId ? [cacheTags.posts(job.tenantId), cacheTags.post(job.tenantId, job.postId)] : [cacheTags.site(job.tenantId)];
 }
 
 /** Body `site.revalidate` POSTs to web (header `x-revalidate-secret`). */
-export const RevalidateRequest = z.object({ tags: z.array(z.string().min(1)).min(1).max(20) });
+export const RevalidateRequest = z.object({ tags: z.array(z.string().min(1)).min(1).max(60) });
 export type RevalidateRequest = z.infer<typeof RevalidateRequest>;
