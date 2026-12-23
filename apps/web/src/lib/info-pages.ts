@@ -318,7 +318,7 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
     eyebrow: "Legal",
     title: "Privacy Policy.",
     intro: "We collect as little as possible, protect it carefully, and never sell your data.",
-    updated: "9 December 2026",
+    updated: "23 December 2026",
     sections: [
       { h: "Overview", body: "This policy explains what we collect, why we collect it and the choices you have. It applies whenever you use Brandloomia's websites, dashboard and services." },
       {
@@ -339,6 +339,7 @@ export const INFO_PAGES: Record<string, InfoPageContent> = {
           "To improve features using aggregated, de-identified data.",
         ],
       },
+      { h: "AI builder", body: "When you use the AI builder, we send your messages and parts of your website, such as its text, colours, contact details and picture file names, to Groq, the company that runs the AI model. We don't send your password or payment details. Please don't type private information into the chat. If you don't use the AI builder, nothing is sent to Groq." },
       { h: "Cookies & analytics", body: "We use a small number of cookies to keep you logged in and remember preferences. Aggregate analytics help us understand what to improve — never to track you across other websites." },
       {
         h: "How we share information",

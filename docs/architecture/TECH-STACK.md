@@ -80,6 +80,7 @@ Rules:
 | Object storage | Cloudflare R2 for the demo, switchable to Amazon S3 (`@aws-sdk/client-s3`, one S3-API client) | Decided | D-5 |
 | Email | Transactional provider | Open | D-4 |
 | Payments | Paystack primary | Decided | D-1 |
+| AI builder | Groq (OpenAI-compatible API); free tier for testing, paid plan before real customers | Proposed | [AI-BUILDER.md](./AI-BUILDER.md) |
 | Uptime | UptimeRobot / Better Stack (free tier) | Proposed | — |
 | CI/CD | GitHub Actions → build images → deploy over SSH | Proposed | [DEPLOYMENT.md](../operations/DEPLOYMENT.md) |
 | Container registry | GitHub Container Registry (ghcr.io) | Proposed | — |

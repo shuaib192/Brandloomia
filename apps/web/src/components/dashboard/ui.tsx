@@ -62,7 +62,7 @@ export function StatCard({
         <p className="text-xs text-faint">{label}</p>
         {delta ? <Delta value={delta} up={up} /> : null}
       </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight text-fg">{value}</p>
+      <p className={`mt-2 break-words font-semibold tracking-tight text-fg ${String(value).length > 14 ? "text-base" : "text-2xl"}`}>{value}</p>
       {hint ? <p className="mt-1 text-[11px] text-faint">{hint}</p> : null}
     </div>
   );
@@ -98,9 +98,11 @@ export function Panel({
 const statusStyles: Record<string, string> = {
   paid: "bg-lime/15 text-lime",
   live: "bg-lime/15 text-lime",
+  published: "bg-lime/15 text-lime",
   active: "bg-lime/15 text-lime",
   pending: "bg-amber/15 text-amber",
   draft: "bg-white/10 text-muted",
+  unpublished: "bg-amber/15 text-amber",
   refunded: "bg-brand/15 text-brand",
   failed: "bg-red-500/15 text-red-300",
   archived: "bg-white/10 text-muted",

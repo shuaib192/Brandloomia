@@ -45,10 +45,12 @@ export interface BuiltSnapshot {
  */
 export async function buildSnapshot(tx: Tx, storage: ObjectStorage | null, mode: 'publish' | 'preview'): Promise<BuiltSnapshot> {
   const problems: PublishProblem[] = [];
-  const site = await tx.site.findFirst({ select: { templateKey: true, theme: true, settings: true } });
+  const site = await tx.site.findFirst({ select: { templateKey: true, theme: true, settings: true, tenant: { select: { name: true } } } });
   if (!site) throw NOT_FOUND();
   const theme = SiteTheme.catch(SiteTheme.parse({})).parse(site.theme ?? {});
-  const settings = SiteSettings.catch(SiteSettings.parse({})).parse(site.settings ?? {});
+  const stored = SiteSettings.catch(SiteSettings.parse({})).parse(site.settings ?? {});
+  // Frozen into the snapshot, so a rename in the draft can't show on the live site before publish.
+  const settings = { ...stored, name: stored.name ?? site.tenant.name };
 
   const pageRows = await tx.page.findMany({
     where: mode === 'publish' ? PUBLISHED : {},

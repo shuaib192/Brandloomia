@@ -5,50 +5,54 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   BarChart3,
-  Bell,
   CalendarDays,
   Check,
   ChevronsUpDown,
   Contact,
+  FileText,
   Globe,
   GraduationCap,
   LayoutDashboard,
   LayoutTemplate,
+  List,
   LogOut,
   Megaphone,
   Menu,
   Package,
   Plug,
-  Plus,
   Search,
   Settings,
   ShoppingBag,
+  Sparkles,
   Tag,
   Users,
   X,
-  ArrowUpRight,
 } from "lucide-react";
-import { BrandMark } from "@/components/ui";
+import { BrandMark, Button } from "@/components/ui";
 import { Avatar } from "@/components/dashboard/ui";
+import { useAuth } from "@/components/auth-provider";
 import { toast } from "@/components/toast";
+import { apiFetch, errorMessage, isUnauthenticated } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const nav = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard, group: "Workspace" },
+  { label: "AI builder", href: "/dashboard/builder", icon: Sparkles, group: "Workspace" },
   { label: "Sites", href: "/dashboard/sites", icon: Globe, group: "Workspace" },
-  { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace" },
-  { label: "Products", href: "/dashboard/products", icon: Package, group: "Workspace" },
-  { label: "Customers", href: "/dashboard/customers", icon: Users, group: "Workspace" },
-  { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, group: "Workspace" },
-  { label: "Marketing", href: "/dashboard/marketing", icon: Megaphone, group: "Grow" },
-  { label: "Discounts", href: "/dashboard/discounts", icon: Tag, group: "Grow" },
-  { label: "Bookings", href: "/dashboard/bookings", icon: CalendarDays, group: "Grow" },
-  { label: "Courses", href: "/dashboard/courses", icon: GraduationCap, group: "Grow" },
-  { label: "Cards", href: "/dashboard/cards", icon: Contact, group: "Grow" },
-  { label: "Domains", href: "/dashboard/domains", icon: Globe, group: "Manage" },
-  { label: "Integrations", href: "/dashboard/integrations", icon: Plug, group: "Manage" },
-  { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate, group: "Manage" },
-  { label: "Notifications", href: "/dashboard/notifications", icon: Bell, group: "Manage" },
+  { label: "Content", href: "/dashboard/content", icon: FileText, group: "Workspace" },
+  { label: "Menus", href: "/dashboard/menus", icon: List, group: "Workspace" },
+  { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag, group: "Workspace", soon: true },
+  { label: "Products", href: "/dashboard/products", icon: Package, group: "Workspace", soon: true },
+  { label: "Customers", href: "/dashboard/customers", icon: Users, group: "Workspace", soon: true },
+  { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, group: "Workspace", soon: true },
+  { label: "Marketing", href: "/dashboard/marketing", icon: Megaphone, group: "Grow", soon: true },
+  { label: "Discounts", href: "/dashboard/discounts", icon: Tag, group: "Grow", soon: true },
+  { label: "Bookings", href: "/dashboard/bookings", icon: CalendarDays, group: "Grow", soon: true },
+  { label: "Courses", href: "/dashboard/courses", icon: GraduationCap, group: "Grow", soon: true },
+  { label: "Cards", href: "/dashboard/cards", icon: Contact, group: "Grow", soon: true },
+  { label: "Domains", href: "/dashboard/domains", icon: Globe, group: "Manage", soon: true },
+  { label: "Integrations", href: "/dashboard/integrations", icon: Plug, group: "Manage", soon: true },
+  { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate, group: "Manage", soon: true },
   { label: "Settings", href: "/dashboard/settings", icon: Settings, group: "Manage" },
 ];
 
@@ -58,9 +62,22 @@ function isActive(pathname: string, href: string) {
   return href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
 }
 
+function initialsFor(name: string | null, email: string) {
+  const source = name?.trim() || email.split("@")[0] || "You";
+  return source
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 function SidebarBody({ pathname }: { pathname: string }) {
-  const router = useRouter();
+  const { me, logout, switchTenant } = useAuth();
   const [wsOpen, setWsOpen] = useState(false);
+  const active = me.tenants.find((tenant) => tenant.id === me.activeTenantId) ?? me.tenants[0];
+  const displayName = me.user.name ?? me.user.email;
 
   return (
     <div className="flex h-full flex-col">
@@ -72,45 +89,48 @@ function SidebarBody({ pathname }: { pathname: string }) {
       <div className="px-3 py-4">
         <div className="relative">
           <button
+            type="button"
             onClick={() => setWsOpen((v) => !v)}
+            aria-expanded={wsOpen}
             className="flex w-full items-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2 text-left transition-colors hover:border-white/15"
           >
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-[linear-gradient(135deg,#d95a30,#e9993f)] text-[10px] font-bold text-white">
-              A
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[linear-gradient(135deg,#d95a30,#e9993f)] text-[10px] font-bold text-white">
+              {(active?.name ?? "W")[0]?.toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium text-fg">Ada&apos;s Bakery</span>
-              <span className="block truncate text-[11px] text-faint">Business plan</span>
+              <span className="block truncate text-[13px] font-medium text-fg">
+                {active?.name ?? "Workspace"}
+              </span>
+              <span className="block truncate text-[11px] text-faint">
+                {active ? `${active.role} · ${active.slug}` : "No active workspace"}
+              </span>
             </span>
-            <ChevronsUpDown className="h-3.5 w-3.5 text-faint" />
+            {me.tenants.length > 1 ? <ChevronsUpDown className="h-3.5 w-3.5 text-faint" /> : null}
           </button>
 
-          {wsOpen ? (
+          {wsOpen && me.tenants.length > 1 ? (
             <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-bg-soft p-1 shadow-xl">
-              {[{ name: "Ada's Bakery", plan: "Business plan" }].map((w) => (
+              {me.tenants.map((tenant) => (
                 <button
-                  key={w.name}
-                  onClick={() => setWsOpen(false)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-white/5"
+                  key={tenant.id}
+                  type="button"
+                  disabled={me.impersonated}
+                  onClick={() => {
+                    setWsOpen(false);
+                    if (tenant.id !== active?.id) void switchTenant(tenant.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <span className="grid h-6 w-6 place-items-center rounded-md bg-[linear-gradient(135deg,#d95a30,#e9993f)] text-[10px] font-bold text-white">
-                    {w.name[0]}
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-[linear-gradient(135deg,#d95a30,#e9993f)] text-[10px] font-bold text-white">
+                    {tenant.name[0]?.toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-fg">{w.name}</span>
-                    <span className="block truncate text-[11px] text-faint">{w.plan}</span>
+                    <span className="block truncate text-[13px] font-medium text-fg">{tenant.name}</span>
+                    <span className="block truncate text-[11px] text-faint">{tenant.slug}</span>
                   </span>
-                  <Check className="h-3.5 w-3.5 text-brand-2" />
+                  {tenant.id === active?.id ? <Check className="h-3.5 w-3.5 text-brand-2" /> : null}
                 </button>
               ))}
-              <Link
-                href="/dashboard/sites"
-                onClick={() => setWsOpen(false)}
-                className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-[13px] text-muted hover:bg-white/5 hover:text-fg"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Create workspace
-              </Link>
             </div>
           ) : null}
         </div>
@@ -126,21 +146,22 @@ function SidebarBody({ pathname }: { pathname: string }) {
               {nav
                 .filter((item) => item.group === group)
                 .map((item) => {
-                  const active = isActive(pathname, item.href);
+                  const activeNav = isActive(pathname, item.href);
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
-                      aria-current={active ? "page" : undefined}
+                      aria-current={activeNav ? "page" : undefined}
                       className={cn(
                         "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                        active
+                        activeNav
                           ? "bg-white/[0.07] text-fg"
                           : "text-muted hover:bg-white/[0.04] hover:text-fg",
                       )}
                     >
-                      <item.icon className={cn("h-4 w-4", active ? "text-brand-2" : "text-faint")} />
+                      <item.icon className={cn("h-4 w-4", activeNav ? "text-brand-2" : "text-faint")} />
                       {item.label}
+                      {"soon" in item ? <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-faint">Soon</span> : null}
                     </Link>
                   );
                 })}
@@ -150,25 +171,16 @@ function SidebarBody({ pathname }: { pathname: string }) {
       </nav>
 
       <div className="space-y-2 px-3 py-4">
-        <Link
-          href="/s/ada-bakery"
-          className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-muted transition-colors hover:bg-white/[0.04] hover:text-fg"
-        >
-          <ArrowUpRight className="h-4 w-4 text-faint" />
-          Back to website
-        </Link>
         <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2">
-          <Avatar name="Ada Obi" />
+          <Avatar name={initialsFor(me.user.name, me.user.email)} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium text-fg">Ada Obi</p>
-            <p className="truncate text-[11px] text-faint">ada@bakery.com</p>
+            <p className="truncate text-[13px] font-medium text-fg">{displayName}</p>
+            <p className="truncate text-[11px] text-faint">{me.user.email}</p>
           </div>
           <button
+            type="button"
             aria-label="Log out"
-            onClick={() => {
-              toast("Signed out", "info");
-              router.push("/login");
-            }}
+            onClick={() => void logout()}
             className="text-faint transition-colors hover:text-fg"
           >
             <LogOut className="h-4 w-4" />
@@ -179,13 +191,83 @@ function SidebarBody({ pathname }: { pathname: string }) {
   );
 }
 
+function VerificationBanner() {
+  const { me, refresh } = useAuth();
+  const router = useRouter();
+  const [sending, setSending] = useState(false);
+  if (me.user.emailVerified) return null;
+
+  async function resend() {
+    if (sending) return;
+    setSending(true);
+    try {
+      const result = await apiFetch<{ message: string }>("/auth/email/resend", { method: "POST" });
+      toast(result.message, "info");
+      await refresh();
+    } catch (error) {
+      if (isUnauthenticated(error)) {
+        router.replace("/login");
+        return;
+      }
+      toast(errorMessage(error), "error");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="mb-5 flex flex-col gap-3 rounded-xl border border-amber/25 bg-amber/10 px-4 py-3 text-sm text-fg sm:flex-row sm:items-center sm:justify-between">
+      <p>
+        <span className="font-medium">Verify your email to publish.</span>{" "}
+        <span className="text-muted">Check your inbox for the verification link.</span>
+      </p>
+      <Button variant="secondary" size="sm" disabled={sending} onClick={() => void resend()}>
+        {sending ? "Sending…" : "Resend email"}
+      </Button>
+    </div>
+  );
+}
+
+function ImpersonationBanner() {
+  const { me } = useAuth();
+  const router = useRouter();
+  const [ending, setEnding] = useState(false);
+
+  async function endImpersonation() {
+    if (ending) return;
+    setEnding(true);
+    try {
+      await apiFetch<{ message: string }>("/auth/impersonation/end", { method: "POST" });
+    } catch (error) {
+      if (!isUnauthenticated(error)) {
+        toast(errorMessage(error), "error");
+        setEnding(false);
+        return;
+      }
+    }
+    router.replace("/login");
+  }
+
+  if (!me.impersonated) return null;
+
+  return (
+    <div className="mb-5 flex flex-col gap-3 rounded-xl border border-brand/30 bg-brand/10 px-4 py-3 text-sm text-fg sm:flex-row sm:items-center sm:justify-between">
+      <p>
+        <span className="font-medium">You are viewing as {me.user.email}.</span>{" "}
+        <span className="text-muted">Impersonation ends automatically after 30 minutes.</span>
+      </p>
+      <Button variant="secondary" size="sm" disabled={ending} onClick={() => void endImpersonation()}>
+        {ending ? "Ending…" : "End impersonation"}
+      </Button>
+    </div>
+  );
+}
+
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [unread, setUnread] = useState(true);
 
   const results = q.trim()
     ? nav.filter((n) => n.label.toLowerCase().includes(q.trim().toLowerCase()))
@@ -212,6 +294,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         )}
       >
         <button
+          type="button"
           onClick={() => setOpen(false)}
           aria-label="Close menu"
           className="absolute right-3 top-4 grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-white/[0.06] lg:hidden"
@@ -224,6 +307,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-white/[0.08] bg-bg/80 px-4 backdrop-blur-xl sm:px-6">
           <button
+            type="button"
             onClick={() => setOpen(true)}
             aria-label="Open menu"
             className="grid h-9 w-9 place-items-center rounded-lg border border-white/[0.08] text-muted hover:text-fg lg:hidden"
@@ -251,6 +335,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 {results.map((r) => (
                   <button
                     key={r.href}
+                    type="button"
                     onClick={() => {
                       router.push(r.href);
                       setQ("");
@@ -266,74 +351,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <div className="relative">
-              <button
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Notifications"
-                aria-expanded={notifOpen}
-                className="relative grid h-9 w-9 place-items-center rounded-lg border border-white/[0.08] text-muted hover:text-fg"
-              >
-                <Bell className="h-4 w-4" />
-                {unread ? (
-                  <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand-2" />
-                ) : null}
-              </button>
-              {notifOpen ? (
-                <div className="absolute right-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-xl border border-white/10 bg-bg-soft shadow-xl">
-                  <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2">
-                    <span className="text-[13px] font-medium text-fg">Notifications</span>
-                    <button
-                      onClick={() => {
-                        setNotifOpen(false);
-                        setUnread(false);
-                        toast("All caught up", "info");
-                      }}
-                      className="text-[11px] text-brand-2 hover:underline"
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-                  <ul className="divide-y divide-white/[0.06]">
-                    {[
-                      { t: "New order #ORD-1042", d: "2m" },
-                      { t: "Payout of ₦1.2M sent", d: "26m" },
-                      { t: "Cinnamon Roll is low on stock", d: "1h" },
-                    ].map((n) => (
-                      <li key={n.t}>
-                        <button
-                          onClick={() => {
-                            setNotifOpen(false);
-                            toast(n.t, "info");
-                          }}
-                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-white/5"
-                        >
-                          <span className="text-[12px] text-muted">{n.t}</span>
-                          <span className="text-[10px] text-faint">{n.d}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
             <Link
-              href="/s/ada-bakery"
-              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 py-2 text-[13px] font-medium text-muted transition-colors hover:border-white/20 hover:text-fg sm:inline-flex"
+              href="/dashboard/settings"
+              className="rounded-lg border border-white/[0.08] px-3 py-2 text-[13px] font-medium text-muted transition-colors hover:border-white/20 hover:text-fg"
             >
-              View site
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              Account settings
             </Link>
-            <button
-              onClick={() => router.push("/dashboard/settings")}
-              aria-label="Account settings"
-              className="rounded-full"
-            >
-              <Avatar name="Ada Obi" />
-            </button>
           </div>
         </header>
 
         <main id="main-content" className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <ImpersonationBanner />
+          <VerificationBanner />
           {children}
         </main>
       </div>
