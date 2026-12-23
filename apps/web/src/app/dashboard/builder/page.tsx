@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 interface Message {
   role: "user" | "assistant";
   content: string;
+  memory?: string;
   changes?: string[];
   failed?: string[];
   confirm?: { label: string; method: "POST" | "DELETE"; path: string }[];
@@ -65,7 +66,7 @@ export default function BuilderPage() {
   async function send(text: string) {
     const message = text.trim();
     if (!message || busy) return;
-    const history = messages.map(({ role, content }) => ({ role, content }));
+    const history = messages.map(({ role, content, memory }) => ({ role, content: memory ?? content }));
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     setDraft("");
     setBusy(true);
@@ -75,10 +76,10 @@ export default function BuilderPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, history, page: page.current, images }),
       });
-      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string }; confirm?: Message["confirm"] };
+      const body = (await res.json()) as { reply?: string; changes?: string[]; failed?: string[]; error?: { message: string }; memory?: string; confirm?: Message["confirm"] };
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed, confirm: body.confirm },
+        { role: "assistant", content: body.error?.message ?? body.reply ?? "Done.", changes: body.changes, failed: body.failed, confirm: body.confirm, memory: body.memory },
       ]);
       if (body.changes?.length) redraw();
     } catch {
