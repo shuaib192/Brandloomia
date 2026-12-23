@@ -75,7 +75,9 @@ jobs:
           for target in tools api worker web; do
             docker build $source -f infra/docker/Dockerfile --target "$target" --build-arg ROOT_DOMAIN="$ROOT_DOMAIN" -t "$IMAGE_PREFIX-$target:$RELEASE" .
           done
-          for image in caddy tools api worker web; do docker push -q "$IMAGE_PREFIX-$image:$RELEASE"; done
+          # ghcr.io can answer "denied" the first time a new package is pushed; the next try works.
+          push() { for wait in 10 30 60 0; do docker push -q "$1" && return; sleep "$wait"; done; return 1; }
+          for image in caddy tools api worker web; do push "$IMAGE_PREFIX-$image:$RELEASE"; done
 
   deploy:
     if: vars.VPS_HOST != ''

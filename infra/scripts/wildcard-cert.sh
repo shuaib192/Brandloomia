@@ -10,10 +10,11 @@ if [ "${CERTBOT_VALIDATION:-}" ]; then # certbot calling back, once for each rec
   [ "$CERTBOT_REMAINING_CHALLENGES" = 0 ] || exit 0
   { echo "Add these TXT records, all with the name _acme-challenge.$CERTBOT_DOMAIN:"; sed 's/^/  /' "$WILDCARD_RECORDS"; echo "Waiting up to 6 hours..."; } >> "$WILDCARD_RECORDS.log"
   for _ in $(seq 1440); do
-    found=$(dig @1.1.1.1 +short TXT "_acme-challenge.$CERTBOT_DOMAIN" || true)
+    # +trace asks the domain's own name servers; others may repeat an old answer for hours.
+    found=$(dig +trace +nodnssec TXT "_acme-challenge.$CERTBOT_DOMAIN" || true)
     missing=0
     while read -r value; do case "$found" in *"$value"*) ;; *) missing=1 ;; esac; done < "$WILDCARD_RECORDS"
-    [ "$missing" = 1 ] || { sleep 30; exit 0; }
+    [ "$missing" = 1 ] || { sleep 180; exit 0; } # new records take a while to reach every name server
     sleep 15
   done
   echo "The records never appeared." >> "$WILDCARD_RECORDS.log"; exit 1

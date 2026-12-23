@@ -60,6 +60,8 @@ When nginx already serves other websites on the machine, don't run `setup-server
 2. Copy `infra/` over, run `init-env.sh`, and in `.env` switch on `COMPOSE_FILE=docker-compose.yml:docker-compose.nginx.yml`.
 3. As root: `scripts/wildcard-cert.sh <domain> <email>` (shows two TXT records to add; lasts 90 days and is renewed by hand), then `scripts/setup-nginx.sh <domain>`. If nginx refuses the settings they are taken out again.
 
+If Let's Encrypt says "No TXT record found" although the records exist, the DNS host's servers don't agree yet; wait before trying again (5 failures an hour are allowed). Approved names stay approved for 30 days. Once the wildcard is, the bare domain can be proved over HTTP instead: `certbot certonly --webroot -w /var/www/html --cert-name <domain> -d <domain> -d '*.<domain>'`.
+
 The Compose project is called `brandloomia-app` so it never mixes with an older `brandloomia` one.
 
 ---
