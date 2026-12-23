@@ -9,9 +9,9 @@ const fail = (status: number, message: string) => Response.json({ error: { code:
 
 function turns(value: unknown): ChatTurn[] {
   if (!Array.isArray(value)) return [];
-  return value.slice(-4).flatMap((turn: unknown) => {
+  return value.slice(-8).flatMap((turn: unknown) => {
     const { role, content } = (turn ?? {}) as { role?: unknown; content?: unknown };
-    return (role === "user" || role === "assistant") && typeof content === "string" ? [{ role, content: content.slice(0, 500) }] : [];
+    return (role === "user" || role === "assistant") && typeof content === "string" ? [{ role, content: content.slice(0, 400) }] : [];
   });
 }
 

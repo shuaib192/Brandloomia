@@ -49,6 +49,8 @@ function Hero({ data, ctx, first }: { data: Data<"hero">; ctx: Context; first: b
             <Picture id={slide.image?.mediaId} alt={slide.image?.alt} site={ctx.site} eager={index === 0} sizes="100vw" className="absolute inset-0 h-full w-full object-cover" />
             <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/45 to-black/25" />
           </>
+        ) : look === "storefront" ? (
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_90%_at_90%_0%,rgba(255,255,255,0.22),transparent),radial-gradient(60%_80%_at_0%_100%,rgba(0,0,0,0.28),transparent)]" />
         ) : (
           <div aria-hidden className="pointer-events-none absolute inset-0 in-data-[template=creative]:hidden in-data-[template=storefront]:hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)] bg-[radial-gradient(60%_70%_at_85%_10%,color-mix(in_srgb,var(--p)_22%,transparent),transparent),radial-gradient(50%_60%_at_0%_100%,color-mix(in_srgb,var(--s)_14%,transparent),transparent)]" />
         )}

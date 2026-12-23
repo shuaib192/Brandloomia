@@ -31,6 +31,10 @@ Page, section, theme and contact edits stay in the draft until the site is publi
 
 Whole-page rebuilds, hiding records and restyling are accepted only when the message asks for them (a word check in `ai-builder.ts`), so "make the banner static" can't wipe the site. The last change can be undone: the draft is read before and after, and the browser applies the difference in reverse.
 
+## Chat and first-time setup
+
+The chat is kept in the browser's local storage (last 30 messages, per user and business); it is not stored on the server, and old confirm buttons are dropped on reload. A new owner can fill a short form (business, what they sell, location, phone, hours), which is sent as one build request telling the model not to invent facts.
+
 ## Provider and privacy
 
 Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default, falling back to `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` when one is used up. Failed steps are sent back to the model once to correct. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.

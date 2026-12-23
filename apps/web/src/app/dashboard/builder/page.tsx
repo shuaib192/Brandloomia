@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, Loader2, Monitor, Paperclip, Rocket, Smartphone, Sparkles } from "lucide-react";
+import { ArrowUp, Loader2, Monitor, Paperclip, Rocket, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui";
 import { PageHeader } from "@/components/dashboard/ui";
 import { toast } from "@/components/toast";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { IMAGE_ACCEPT, uploadImage } from "@/lib/upload";
+import { SetupForm } from "./setup-form";
 import { cn } from "@/lib/utils";
 
 interface Message {
@@ -21,12 +22,24 @@ interface Message {
 }
 
 const suggestions = [
-  "My business sells food. Build me a beautiful website for it",
   "Rewrite my home page headline to sound warmer",
   "Change my main colour to deep green",
   "Add a FAQ section with three common questions",
   "Add a call to action at the bottom that links to Contact",
 ];
+
+const KEEP = 30;
+
+/** The chat is kept in this browser, one per business (the dashboard host is shared, so key by tenant). */
+function restore(key: string): { messages: Message[]; images: { id: string; name: string }[] } {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as { messages?: Message[]; images?: { id: string; name: string }[] } | null;
+    // Old confirm buttons are dropped: the site may have moved on since they were offered.
+    return { messages: (saved?.messages ?? []).map((message) => ({ ...message, confirm: undefined })), images: saved?.images ?? [] };
+  } catch {
+    return { messages: [], images: [] };
+  }
+}
 
 export default function BuilderPage() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -37,6 +50,7 @@ export default function BuilderPage() {
   const [images, setImages] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const [done, setDone] = useState<string[]>([]);
+  const [storageKey, setStorageKey] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useRef("");
   const end = useRef<HTMLDivElement>(null);
@@ -63,7 +77,29 @@ export default function BuilderPage() {
   }, []);
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    apiFetch<{ user: { id: string }; tenants: { slug: string }[] }>("/auth/me")
+      .then((me) => {
+        const key = `builder-chat:${me.user.id}:${me.tenants[0]?.slug ?? ""}`;
+        const saved = restore(key);
+        setMessages((now) => (now.length ? now : saved.messages));
+        setImages((now) => (now.length ? now : saved.images));
+        setStorageKey(key);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify({ messages: messages.slice(-KEEP), images: images.slice(-6) }));
+    } catch {
+      // Private browsing or a full store: the chat simply isn't kept.
+    }
+  }, [storageKey, messages, images]);
+
+  useEffect(() => {
+    // The empty screen starts at the top, where the setup form is.
+    if (messages.length || busy) end.current?.scrollIntoView({ block: "nearest" });
   }, [messages, busy]);
 
   async function send(text: string) {
@@ -170,9 +206,9 @@ export default function BuilderPage() {
         <section aria-label="Chat" className="flex h-[70vh] min-h-0 flex-col rounded-2xl border border-white/[0.08] bg-surface/60 lg:h-auto">
           <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
             {messages.length === 0 ? (
-              <div className="space-y-3 pt-6 text-center">
-                <Sparkles className="mx-auto h-6 w-6 text-brand-2" />
-                <p className="text-sm text-muted">What should we change?</p>
+              <div className="space-y-3 text-center">
+                <SetupForm disabled={busy} onSubmit={(message) => void send(message)} />
+                <p className="pt-1 text-sm text-muted">Or just say what to change</p>
                 <div className="flex flex-col gap-2">
                   {suggestions.map((suggestion) => (
                     <button
@@ -224,6 +260,11 @@ export default function BuilderPage() {
             ) : null}
             <div ref={end} />
           </div>
+          {messages.length > 0 ? (
+            <button type="button" className="self-end px-4 pb-1 text-xs text-faint hover:text-fg" disabled={busy} onClick={() => { setMessages([]); setImages([]); }}>
+              Clear chat
+            </button>
+          ) : null}
           {images.length > 0 ? (
             <p className="truncate border-t border-white/[0.06] px-4 pt-2 text-xs text-muted">Pictures: {images.map((image) => image.name).join(", ")}</p>
           ) : null}

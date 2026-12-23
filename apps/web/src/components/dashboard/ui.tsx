@@ -62,7 +62,7 @@ export function StatCard({
         <p className="text-xs text-faint">{label}</p>
         {delta ? <Delta value={delta} up={up} /> : null}
       </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight text-fg">{value}</p>
+      <p className={`mt-2 break-words font-semibold tracking-tight text-fg ${String(value).length > 14 ? "text-base" : "text-2xl"}`}>{value}</p>
       {hint ? <p className="mt-1 text-[11px] text-faint">{hint}</p> : null}
     </div>
   );

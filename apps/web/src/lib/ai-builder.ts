@@ -195,6 +195,8 @@ A greeting or a question ("what can you do?", "how do I add my domain?") gets a 
 "Remove" or "hide" a section means show_section with visible false (it can be undone). Use delete_section only when they say delete for good.
 SITE.sections is the open page; SITE.otherPages lists the rest. You may update, show, hide or delete any section listed there too: pick the page the user names.
 Opening hours go in an FAQ (add_faq), and on the contact section intro if there is one.
+Earlier turns are context: "it", "that one", "no, the other", "shorter again" or "undo that colour" refer to what was just discussed. If they correct you, fix that same thing.
+Never invent prices, opening hours, addresses, phone numbers or delivery promises.
 Rules: use only ids listed in SITE. Sections are listed top to bottom; one added by an earlier message is already listed, so copy its id from SITE and never make one up. Never invent testimonials, reviews, team members, prices, awards, phone numbers or addresses; ask for them instead.
 You cannot manage payments, billing, staff, domains or passwords; say where in the dashboard to do it. For risky actions, tell the user to press the button to confirm; never say it is done. If the request is unclear, ask and send no actions.
 The user never sees ids: never mention or ask for one. Find what they mean from its type, position or wording ("the one you just added" at the bottom is the last section). Ask only if several really fit, and describe them in plain words.
@@ -308,8 +310,25 @@ function dropInvented(value: unknown): unknown {
 }
 
 /** Fills in what the model tends to leave out, and turns plain text into rich text. */
+/** The model often writes a banner as one flat object; the API wants a list of slides. */
+function heroData(data: Json, contactPageId: string | undefined): Json {
+  const slides = (Array.isArray(data.slides) ? data.slides.filter(isJson) : [data]).slice(0, 5).map(({ heading, subheading, cta, button, image }) => {
+    const action = isJson(cta) ? cta : isJson(button) ? button : undefined;
+    return {
+      heading: text(heading, 120) || "Welcome",
+      ...(subheading ? { subheading: text(subheading, 500) } : {}),
+      ...(action && text(action.label, 40)
+        ? { cta: { label: text(action.label, 40), href: isJson(action.href) ? action.href : { kind: "page", pageId: contactPageId } } }
+        : {}),
+      ...(isJson(image) && image.mediaId ? { image } : {}),
+    };
+  });
+  return { variant: slides.length > 1 ? "slider" : "static", slides };
+}
+
 function newSection(type: unknown, data: Json, contactPageId: string | undefined): Json {
   const next = dropInvented(data) as Json;
+  if (type === "hero") return heroData(next, contactPageId);
   if (type === "cta") {
     if (!isJson(next.button)) next.button = { label: "Contact us", href: { kind: "page", pageId: contactPageId } };
     next.heading ??= "Ready to get started?";
@@ -439,7 +458,8 @@ export async function runBuilder(
           const old = hero && Array.isArray(hero.data.slides) ? hero.data.slides.filter(isJson) : [];
           const first: Json = { ...(old[0] ?? { heading: businessName }) };
           if (typeof action.heading === "string" && action.heading) first.heading = text(action.heading, 120);
-          if (typeof action.subheading === "string") first.subheading = text(action.subheading, 500);
+          // An empty value usually means "not changing it", unless they asked to remove it.
+          if (typeof action.subheading === "string" && (action.subheading || /remove|delete|without/i.test(message))) first.subheading = text(action.subheading, 500);
           // "Use the picture I uploaded" works even if the model names it wrongly.
           const wantsPicture = action.imageId !== undefined || /image|photo|picture|upload/i.test(message);
           const mediaId = ids.real(action.imageId) ?? (wantsPicture ? attachments.at(-1)?.id : undefined);
@@ -511,7 +531,13 @@ export async function runBuilder(
         case "update_section": {
           if (!section) throw new BuilderError(404, "That section isn't on this page");
           label = `Updated the ${section.type} section`;
-          section.data = mergeData(section.data, data);
+          if (section.type === "hero" && !data.slides && Array.isArray(section.data.slides)) {
+            // "heading" sent on its own means the first slide's heading.
+            const [first, ...rest] = section.data.slides.filter(isJson);
+            section.data = { ...section.data, slides: [{ ...first, ...data }, ...rest] };
+          } else {
+            section.data = mergeData(section.data, data);
+          }
           await call(caller, `/sections/${section.id}`, "PATCH", { data: section.data });
           break;
         }
@@ -667,11 +693,15 @@ export async function runBuilder(
   }
 
   // The model writes its reply before anything runs, so correct it when that reply would mislead.
+  const emptyClaim =
+    changes.length === 0 && /\b(added|updated|changed|shortened|moved|removed|switched|hidden|replaced|rewritten|made)\b/i.test(answer.reply);
   const reply =
     confirm.length > 0
       ? "Press the button below to confirm. Nothing has happened yet."
       : failed.length > 0 && changes.length === 0
         ? "I couldn't do that."
+        : emptyClaim
+          ? "I didn't change anything. Which part of the page do you mean?"
         : answer.reply;
   const memory = added.length > 0 ? `${reply} [added: ${added.join(", ")}]` : reply;
   const undo = before && changes.length > 0 ? undoSteps(before, await readDraft(get)) : [];

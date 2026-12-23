@@ -15,7 +15,7 @@ const tabs = ["Account", "Team", "Billing"] as const;
 
 const input =
   "h-10 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-sm text-fg placeholder:text-faint focus:border-white/20 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60";
-const label = "block space-y-1.5 text-sm font-medium text-fg/90";
+const label = "flex flex-col gap-1.5 text-sm font-medium text-fg/90";
 
 function AccountPanel() {
   const { me, refresh } = useAuth();

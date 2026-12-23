@@ -120,6 +120,7 @@ export default function MenusPage() {
                   </li>
                 ))}
               </ul>
+              {items.length === 0 ? <p className="text-sm text-muted">No links yet, so your site shows all your pages here.</p> : null}
               <div className="mt-4 flex gap-2">
                 <Button
                   type="button"
