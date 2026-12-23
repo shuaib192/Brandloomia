@@ -1,1 +1,1 @@
-export { CreateTenantInput, SlugAvailability, TenantSlug } from '@brandloomia/shared';
+export { CreateTenantInput, RenameSlugInput, RenameSlugResponse, SlugAvailability, TenantSlug } from '@brandloomia/shared';

@@ -24,6 +24,8 @@ At the DNS provider (Cloudflare proposed):
 
 ### Slug rename (TEN-3)
 
+Owners do this in Settings (`PATCH /tenants/slug`, 3 changes a day). `web` asks `GET /internal/sites/host` before rendering a tenant page, to answer 301 or 404.
+
 1. Update `Tenant.slug` and the subdomain `Domain.host`.
 2. Insert `SlugRedirect(oldSlug → tenantId, expiresAt = now + 90 days)`.
 3. Requests to the old host get a **301** to the same path on the new host.

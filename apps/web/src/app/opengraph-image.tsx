@@ -52,8 +52,7 @@ export default function OpengraphImage() {
             Beautiful websites that run your business.
           </div>
           <div style={{ fontSize: 30, color: "#b9ab99", maxWidth: 840 }}>
-            Website, shop, bookings, courses and cards — live in minutes on your own
-            domain.
+            A beautiful website for your business, built by chatting with AI.
           </div>
         </div>
 

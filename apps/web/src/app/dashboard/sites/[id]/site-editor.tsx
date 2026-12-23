@@ -733,7 +733,7 @@ export function SiteEditor() {
                 </div>
 
                 <div className="border-t border-white/[0.06] pt-4">
-                  <Field label="Website name" hint="Also used in emails and your dashboard. Your web address stays the same.">
+                  <Field label="Website name" hint="Also used in emails and your dashboard. Change your web address in Settings.">
                     <input
                       className={inputClass}
                       value={draft.settings.name ?? ""}

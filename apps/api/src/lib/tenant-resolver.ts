@@ -45,10 +45,18 @@ export async function resolveTenantByHost(info: HostInfo): Promise<ResolvedTenan
     domain && domain.type === expectedType && domain.status === 'verified' && domain.tenant.status === 'active'
       ? domain.tenant
       : null;
-  // TODO(TEN-3): when SlugRedirect exists, 301 renamed slugs to the new host here.
-
   cache.set(info.host, { tenant, expiresAt: Date.now() + CACHE_TTL_MS });
   return tenant;
+}
+
+/** TEN-3: the new slug for a renamed subdomain, for 90 days. Null if this host never moved. */
+export async function movedSlug(info: HostInfo): Promise<string | null> {
+  if (info.kind !== 'tenant-subdomain') return null;
+  const redirect = await getPrisma().slugRedirect.findUnique({
+    where: { slug: info.slug },
+    select: { expiresAt: true, tenant: { select: { slug: true, status: true } } },
+  });
+  return redirect && redirect.expiresAt > new Date() && redirect.tenant.status === 'active' ? redirect.tenant.slug : null;
 }
 
 /** Bust the cache after a domain/slug/status change (call with no host to clear all). */

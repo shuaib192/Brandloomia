@@ -9,6 +9,8 @@ export async function rateLimiting(app: FastifyInstance): Promise<void> {
     global: true,
     max: 300,
     timeWindow: '1 minute',
+    // `web` renders every tenant site from one address; the proxy keeps /internal off the internet.
+    allowList: (request) => request.url.startsWith('/internal/'),
     errorResponseBuilder: (_request, context) => ({
       statusCode: context.statusCode,
       code: 'RATE_LIMITED',

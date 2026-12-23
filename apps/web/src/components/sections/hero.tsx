@@ -1,4 +1,4 @@
-import { ArrowRight, Play, Sparkles, Star } from "lucide-react";
+import { ArrowRight, Play, Sparkles } from "lucide-react";
 import { Badge, Button, Container, Dot } from "@/components/ui";
 import { Reveal } from "@/components/reveal";
 import { AppPreview } from "@/components/app-preview";
@@ -37,9 +37,8 @@ export function Hero() {
 
           <Reveal delay={160}>
             <p className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-muted sm:text-lg">
-              Brandloomia gives every business a stunning website, online shop,
-              bookings, courses and payments — on your own domain, live in minutes.
-              No code. No designers. No headaches.
+              Tell our AI about your business and get a beautiful website in minutes.
+              Change anything by chatting. No code. No designers. No headaches.
             </p>
           </Reveal>
 
@@ -58,25 +57,7 @@ export function Hero() {
 
           <Reveal delay={320}>
             <div className="mt-7 flex flex-col items-center gap-3 text-xs text-faint sm:flex-row sm:gap-5">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="flex -space-x-1.5">
-                  {["#d95a30", "#e9993f", "#8faa68", "#e9b45a"].map((c) => (
-                    <span
-                      key={c}
-                      className="h-5 w-5 rounded-full border border-bg"
-                      style={{ background: c }}
-                    />
-                  ))}
-                </span>
-                Trusted by 2,000+ businesses
-              </span>
-              <span className="hidden h-3 w-px bg-white/15 sm:block" />
-              <span className="inline-flex items-center gap-1">
-                <Star className="h-3.5 w-3.5 fill-amber text-amber" />
-                4.9/5 average rating
-              </span>
-              <span className="hidden h-3 w-px bg-white/15 sm:block" />
-              <span>14-day free trial · No card</span>
+              <span>30-day free trial · No card</span>
             </div>
           </Reveal>
         </div>

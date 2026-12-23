@@ -74,7 +74,7 @@ export function Pricing() {
                 <span className="font-serif italic text-fg/90">Serious value.</span>
               </>
             }
-            subtitle="Start free for 14 days. No credit card. Change or cancel any time."
+            subtitle="Start free for 30 days. No credit card. Change or cancel any time."
             className="mx-auto"
           />
         </Reveal>

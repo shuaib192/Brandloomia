@@ -1,0 +1,10 @@
+# For a server where nginx already serves other websites (docs/operations/DEPLOYMENT.md#shared-server).
+# nginx does HTTPS, so Caddy stays off and only this machine can reach these ports.
+# On with this line in .env: COMPOSE_FILE=docker-compose.yml:docker-compose.nginx.yml
+services:
+  caddy:
+    profiles: [caddy]
+  web:
+    ports: ["127.0.0.1:8100:3000"]
+  api:
+    ports: ["127.0.0.1:8101:4000"]

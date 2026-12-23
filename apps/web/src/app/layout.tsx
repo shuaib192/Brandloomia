@@ -31,12 +31,11 @@ export const metadata: Metadata = {
     template: "%s · Brandloomia",
   },
   description:
-    "Launch a stunning website, online shop, bookings, courses and digital business cards — on your own domain, live in minutes. No code required.",
+    "Tell our AI about your business and get a beautiful website in minutes. No code required.",
   keywords: [
     "website builder",
     "online store",
     "small business website",
-    "bookings",
     "courses",
     "digital vCard",
     "Nigeria",
@@ -46,13 +45,13 @@ export const metadata: Metadata = {
     siteName: "Brandloomia",
     title: "Brandloomia — Beautiful websites that run your business",
     description:
-      "A website, shop, bookings, courses and more — live in minutes on your own domain. No code required.",
+      "A beautiful website for your business, live in minutes. No code required.",
   },
   twitter: {
     card: "summary_large_image",
     title: "Brandloomia — Beautiful websites that run your business",
     description:
-      "A website, shop, bookings, courses and more — live in minutes on your own domain.",
+      "A beautiful website for your business, live in minutes.",
   },
 };
 

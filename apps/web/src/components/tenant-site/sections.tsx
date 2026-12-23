@@ -2,11 +2,12 @@
 // default, and `in-data-[template=…]` classes restyle it for Storefront and Creative.
 import type { ReactNode } from "react";
 import type { LivePostSummary, LiveSnapshot, SectionType, sectionRegistry } from "@brandloomia/shared";
+import { ContactForm } from "./contact-form";
 import { HeroSlider } from "./hero-slider";
 import { CtaLink, hrefFor, Picture, Prose } from "./parts";
 
 type Data<T extends SectionType> = (typeof sectionRegistry)[T]["schema"]["_output"];
-export interface Context { site: LiveSnapshot; posts: LivePostSummary[]; brand: string }
+export interface Context { site: LiveSnapshot; posts: LivePostSummary[]; brand: string; preview?: boolean }
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 const display = "[font-family:var(--heading)] tracking-tight text-balance";
@@ -214,6 +215,7 @@ function Contact({ data, ctx }: { data: Data<"contact">; ctx: Context }) {
           ))}
         </dl>
       ) : null}
+      {data.showForm ? <div className={rows.length > 0 ? "mt-12" : ""}><ContactForm preview={ctx.preview ?? false} /></div> : null}
       {data.mapQuery ? <iframe title="Map" loading="lazy" className="mt-8 h-80 w-full rounded-3xl border-0" src={`https://www.google.com/maps?q=${encodeURIComponent(data.mapQuery)}&output=embed`} /> : null}
     </Block>
   );

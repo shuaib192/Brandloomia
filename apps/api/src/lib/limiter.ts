@@ -25,6 +25,11 @@ export const LIMITS = {
   customerSignupPerIp: { name: 'customer-signup:ip', max: 5, windowSeconds: 60 * 60 },
   customerResetPerEmail: { name: 'customer-reset:email', max: 3, windowSeconds: 60 * 60 },
   customerResendPerCustomer: { name: 'customer-resend:customer', max: 3, windowSeconds: 60 * 60 },
+  // Contact form on tenant sites, per visitor and per site.
+  contactPerIp: { name: 'contact:ip', max: 5, windowSeconds: 60 * 60 },
+  contactPerTenant: { name: 'contact:tenant', max: 60, windowSeconds: 60 * 60 },
+  // Web address changes (TEN-3): each one holds the old address for 90 days.
+  slugRenamesPerTenant: { name: 'slug-rename:tenant', max: 3, windowSeconds: 24 * 60 * 60 },
   // Staff invitations (AUTH-9).
   invitesPerTenant: { name: 'invite:tenant', max: 20, windowSeconds: 60 * 60 },
   invitationTokenPerIp: { name: 'invite-token:ip', max: 20, windowSeconds: 15 * 60 },

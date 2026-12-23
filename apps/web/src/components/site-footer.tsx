@@ -96,8 +96,7 @@ export function SiteFooter() {
               </span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">
-              Beautiful websites, shops, bookings and courses for every business — live
-              in minutes. Built for Africa, ready for the world.
+              Beautiful websites for every business — live in minutes. Built for Africa, ready for the world.
             </p>
             <div className="mt-5 flex items-center gap-2">
               {socials.map((s) => (
@@ -140,17 +139,6 @@ export function SiteFooter() {
           <p className="text-xs text-faint">
             © 2026 Brandloomia. All rights reserved.
           </p>
-          <div className="flex items-center gap-2 text-[11px] text-faint">
-            <span>Secure payments by</span>
-            {["Paystack", "Flutterwave", "Stripe"].map((p) => (
-              <span
-                key={p}
-                className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-white/60"
-              >
-                {p}
-              </span>
-            ))}
-          </div>
         </div>
       </Container>
     </footer>

@@ -1,0 +1,153 @@
+# Production (docs/operations/DEPLOYMENT.md). Lives in /srv/brandloomia next to .env.
+# Only Caddy publishes ports: Docker's port rules bypass the firewall.
+# Not plain "brandloomia": another Compose folder of that name on the same server would share the project,
+# and --remove-orphans would delete its containers.
+name: brandloomia-app
+
+x-app: &app
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+# Each service gets only the settings it needs; names without a value are passed when set in .env.
+x-common-env: &common-env
+  NODE_ENV: production
+  APP_ENV: ${APP_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  ROOT_DOMAIN: ${ROOT_DOMAIN:?}
+  RELEASE: ${RELEASE:?}
+  SENTRY_DSN:
+
+x-storage-env: &storage-env
+  STORAGE_PROVIDER: ${STORAGE_PROVIDER:-none}
+  STORAGE_R2_ACCOUNT_ID:
+  STORAGE_REGION:
+  STORAGE_BUCKET:
+  STORAGE_ACCESS_KEY_ID:
+  STORAGE_SECRET_ACCESS_KEY:
+  STORAGE_PUBLIC_URL:
+  STORAGE_ENDPOINT:
+  STORAGE_FORCE_PATH_STYLE:
+
+services:
+  caddy:
+    <<: *app
+    image: ${IMAGE_PREFIX:?}-caddy:${RELEASE:?}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      ROOT_DOMAIN: ${ROOT_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+      TLS_MODE: ${TLS_MODE:-cloudflare}
+      CLOUDFLARE_API_TOKEN:
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, api]
+
+  web:
+    <<: *app
+    image: ${IMAGE_PREFIX:?}-web:${RELEASE:?}
+    environment:
+      ROOT_DOMAIN: ${ROOT_DOMAIN:?}
+      API_INTERNAL_URL: http://api:4000
+      GROQ_API_KEY:
+      GROQ_MODEL:
+      AI_HOURLY_LIMIT:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      start_period: 30s
+      retries: 5
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *app
+    image: ${IMAGE_PREFIX:?}-api:${RELEASE:?}
+    environment:
+      <<: [*common-env, *storage-env]
+      DATABASE_URL: postgresql://brandloomia_app:${DB_APP_PASSWORD:?}@postgres:5432/brandloomia
+      DATABASE_ADMIN_URL: postgresql://brandloomia_admin:${DB_ADMIN_PASSWORD:?}@postgres:5432/brandloomia
+      REDIS_URL: redis://redis:6379
+      SESSION_SECRET: ${SESSION_SECRET:?}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+      PAYSTACK_SECRET_KEY:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      start_period: 30s
+      retries: 5
+    depends_on: &data
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    image: ${IMAGE_PREFIX:?}-worker:${RELEASE:?}
+    environment:
+      <<: [*common-env, *storage-env]
+      DATABASE_URL: postgresql://brandloomia_app:${DB_APP_PASSWORD:?}@postgres:5432/brandloomia
+      DATABASE_ADMIN_URL: postgresql://brandloomia_admin:${DB_ADMIN_PASSWORD:?}@postgres:5432/brandloomia
+      REDIS_URL: redis://redis:6379
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+      EMAIL_FROM:
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_USER:
+      SMTP_PASSWORD:
+      SMTP_SECURE:
+    depends_on: *data
+
+  # One-off commands: docker compose run --rm tools pnpm db:migrate
+  tools:
+    image: ${IMAGE_PREFIX:?}-tools:${RELEASE:?}
+    profiles: [tools]
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://brandloomia_app:${DB_APP_PASSWORD:?}@postgres:5432/brandloomia
+      DATABASE_ADMIN_URL: postgresql://brandloomia_admin:${DB_ADMIN_PASSWORD:?}@postgres:5432/brandloomia
+      DATABASE_MIGRATE_URL: postgresql://brandloomia_owner:${DB_OWNER_PASSWORD:?}@postgres:5432/brandloomia
+      REDIS_URL: redis://redis:6379
+      ADMIN_EMAIL:
+      ADMIN_NAME:
+      ADMIN_PASSWORD:
+    depends_on: *data
+
+  postgres:
+    <<: *app
+    image: postgres:18
+    environment:
+      POSTGRES_DB: brandloomia
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+      DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ./docker/postgres-init-prod:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h: during first-time setup Postgres listens on its socket only, and isn't ready yet.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d brandloomia"]
+      interval: 10s
+      retries: 10
+    shm_size: 256mb
+
+  redis:
+    <<: *app
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pg_data:
+  redis_data:

@@ -54,7 +54,7 @@ export default function BuilderPage() {
   const [done, setDone] = useState<string[]>([]);
   const [storageKey, setStorageKey] = useState("");
   const tenant = me.tenants.find((item) => item.id === me.activeTenantId);
-  const chatKey = `builder-chat:${me.user.id}:${tenant?.slug ?? ""}`;
+  const chatKey = `builder-chat:${me.user.id}:${tenant?.id ?? ""}`;
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useRef("");
   const end = useRef<HTMLDivElement>(null);

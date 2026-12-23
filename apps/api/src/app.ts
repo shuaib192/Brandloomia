@@ -13,6 +13,7 @@ import { billingRoutes } from './modules/billing/routes.js';
 import { customerRoutes } from './modules/customers/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { internalSitesRoutes } from './internal/sites-routes.js';
+import { contactRoutes } from './modules/contact/routes.js';
 import { contentRoutes } from './modules/content/routes.js';
 import { webhookRoutes } from './modules/webhooks/routes.js';
 import { marketingRoutes } from './modules/marketing/routes.js';
@@ -116,6 +117,7 @@ export async function buildApp({
   await app.register(siteRoutes);
   await app.register(mediaRoutes);
   await app.register(contentRoutes);
+  await app.register(contactRoutes);
   await app.register(internalSitesRoutes);
   await app.register(webhookRoutes);
   await app.register(marketingRoutes);

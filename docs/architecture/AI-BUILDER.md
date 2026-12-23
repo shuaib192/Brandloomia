@@ -37,7 +37,7 @@ The chat is kept in the browser's local storage (last 30 messages, per user and 
 
 ## Full builds and find-and-replace
 
-"Build my website" asks the model only for words and colours; the pages are assembled in `ai-full-site.ts`, so none can be skipped. A rebuild may permanently delete the oldest already-hidden sections when a page nears its 40-section limit. `replace_text` changes a whole word or phrase across page text and titles. The website name (`Site.settings.name`) is editable in the site editor and by chat; the signup name is only the default. Changing it also updates `Tenant.name`, so emails, invitations, the dashboard and the "coming soon" page follow; the live site changes at the next publish. The web address stays until TEN-3 (rename) is built.
+"Build my website" asks the model only for words and colours; the pages are assembled in `ai-full-site.ts`, so none can be skipped. A rebuild may permanently delete the oldest already-hidden sections when a page nears its 40-section limit. `replace_text` changes a whole word or phrase across page text and titles. The website name (`Site.settings.name`) is editable in the site editor and by chat; the signup name is only the default. Changing it also updates `Tenant.name`, so emails, invitations, the dashboard and the "coming soon" page follow; the live site changes at the next publish. The web address is changed separately, in Settings (TEN-3).
 
 Prices ("cake 5000, small chops 2k") are read by code in `ai-prices.ts` and written to the services section, without an AI call.
 

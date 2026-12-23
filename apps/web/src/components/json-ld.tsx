@@ -6,7 +6,7 @@ const data = {
       name: "Brandloomia",
       url: "https://brandloomia.com",
       description:
-        "Multi-tenant website builder for African businesses: websites, shops, bookings, courses and digital cards.",
+        "AI website builder for African businesses.",
     },
     {
       "@type": "WebSite",
