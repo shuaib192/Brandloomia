@@ -53,7 +53,7 @@ type Json = Record<string, unknown>;
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
 
-async function call<T>(caller: Caller, path: string, method = "GET", body?: unknown): Promise<T> {
+async function call<T>(caller: Caller, path: string, method = "GET", body?: unknown, retries = 2): Promise<T> {
   const res = await fetch(`${api}${path}`, {
     method,
     cache: "no-store",
@@ -65,6 +65,11 @@ async function call<T>(caller: Caller, path: string, method = "GET", body?: unkn
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  // A busy moment on the server is usually over at once, and reading twice is harmless.
+  if (res.status >= 500 && method === "GET" && retries > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    return call<T>(caller, path, method, body, retries - 1);
+  }
   const payload: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const error = isJson(payload) && isJson(payload.error) ? payload.error : {};
@@ -150,14 +155,14 @@ Extra actions for this:
 const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
 Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
 Actions:
-{"type":"set_hero","variant":"static"|"slider","heading":"...","subheading":"...","imageId":"img1","slides":[{"heading":"...","subheading":"..."}]}   (the big banner at the top; send only what changes; a slider needs "slides" with 1-3 EXTRA slides)
+{"type":"set_hero","variant":"static"|"slider","heading":"...","subheading":"...","imageId":"img1","button":{"label":"...","pageId":"p3"},"slides":[{"heading":"...","subheading":"..."}]}   (the big banner at the top; send only what changes; a slider needs "slides" with 1-3 EXTRA slides)
 {"type":"add_section","pageId":"p1","sectionType":"...","data":{...}}   (goes to the bottom; add "position" only to place it elsewhere, 0 = top)
 {"type":"update_section","sectionId":"s-1a2b3","data":{only the keys that change}}
 {"type":"show_section","sectionId":"s-1a2b3","visible":false}
 {"type":"move_section","sectionId":"s-1a2b3","position":0}
-{"type":"add_page","title":"..."}
+{"type":"add_page","title":"...","sections":[{"sectionType":"about","data":{...}}]}   (give the new page its content)
 {"type":"set_theme","primaryColor":"#RRGGBB","secondaryColor":"#RRGGBB","headingFont":"...","bodyFont":"..."}
-{"type":"set_contact","email":"...","phone":"...","address":"..."}
+{"type":"set_contact","email":"...","phone":"...","whatsapp":"...","address":"..."}
 {"type":"add_service","name":"...","summary":"..."}
 {"type":"add_faq","question":"...","answer":"..."}
 {"type":"add_post","title":"...","content":"plain text","excerpt":"..."}   (saved as a draft)
@@ -185,6 +190,11 @@ Fonts: Inter, DM Sans, Poppins, Montserrat, Open Sans, Lato, Playfair Display, L
 Limits: headings 120 characters, short text 500, button labels 40.
 Do ONLY what was asked and leave everything else exactly as it is. For the banner or hero (picture, slider, static, headline) use set_hero alone.
 "Layout" or "design" means set_template (classic, storefront, creative); SITE.template is the current one, so pick a different one if they don't name it.
+Understand any English, Nigerian Pidgin ("abeg make am green"), slang and typos; reply in simple English. When the meaning is clear enough, act with a sensible choice instead of asking.
+A greeting or a question ("what can you do?", "how do I add my domain?") gets a short helpful answer and NO actions. You can change text, pictures, sections, pages, menus, colours, fonts, design, contacts and content, and publish or delete after a confirm button. Domains, payments and team are in the dashboard menu under Domains and Settings; domains are coming soon.
+"Remove" or "hide" a section means show_section with visible false (it can be undone). Use delete_section only when they say delete for good.
+SITE.sections is the open page; SITE.otherPages lists the rest. You may update, show, hide or delete any section listed there too: pick the page the user names.
+Opening hours go in an FAQ (add_faq), and on the contact section intro if there is one.
 Rules: use only ids listed in SITE. Sections are listed top to bottom; one added by an earlier message is already listed, so copy its id from SITE and never make one up. Never invent testimonials, reviews, team members, prices, awards, phone numbers or addresses; ask for them instead.
 You cannot manage payments, billing, staff, domains or passwords; say where in the dashboard to do it. For risky actions, tell the user to press the button to confirm; never say it is done. If the request is unclear, ask and send no actions.
 The user never sees ids: never mention or ask for one. Find what they mean from its type, position or wording ("the one you just added" at the bottom is the last section). Ask only if several really fit, and describe them in plain words.
@@ -222,9 +232,9 @@ async function reach(url: string, init: () => RequestInit): Promise<Response> {
 }
 
 // Small requests must never wipe or restyle the site, whatever the model proposes.
-const WANTS_REBUILD = /\b(build|rebuild|redesign|redo|start (over|again|afresh)|from scratch|amazing|remove (all|everything|the old|the whole)|new (website|site)|business (is|sells|name))\b|\b(make|create|design)\b.{0,30}\b(website|site)\b/i;
-const WANTS_DESIGN = /layout|design|template|style|look|theme/i;
-const WANTS_COLOURS = /colou?r|font|theme|brand|design|style|look|green|red|blue|black|white|gold|orange|purple|pink|brown|yellow/i;
+const WANTS_REBUILD = /\b(revamp|overhaul|transform|change everything|everything (new|afresh|different)|premium|build|rebuild|redesign|redo|start (over|again|afresh)|from scratch|amazing|remove (all|everything|the old|the whole)|new (website|site)|business (is|sells|name))\b|\b(make|create|design)\b.{0,30}\b(website|site)\b/i;
+const WANTS_DESIGN = /layout|design|template|style|look|theme|beautiful|nicer|modern|premium|elegant|classic|creative|storefront|fine/i;
+const WANTS_COLOURS = /colou?r|font|theme|beautiful|nicer|modern|premium|elegant|dark|light|bright|brand|design|style|look|green|red|blue|black|white|gold|orange|purple|pink|brown|yellow/i;
 
 function allowed(action: Json, message: string): boolean {
   if (WANTS_REBUILD.test(message)) return true;
@@ -234,24 +244,32 @@ function allowed(action: Json, message: string): boolean {
   return true;
 }
 
-async function askModel(system: string, turns: ChatTurn[]): Promise<{ reply: string; actions: Json[] }> {
+async function askModel(system: string, turns: ChatTurn[], maxTokens: number): Promise<{ reply: string; actions: Json[] }> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new BuilderError(503, "The AI builder isn't set up yet. Add GROQ_API_KEY to the server's .env file and restart.");
   const base = (process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1").replace(/\/$/, "");
-  const res = await reach(`${base}/chat/completions`, () => ({
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-      messages: [{ role: "system", content: system }, ...turns],
-      response_format: { type: "json_object" },
-      reasoning_effort: "low",
-      // Room for a whole site at once, within the free tier's 8,000 tokens a minute.
-      max_completion_tokens: 4500,
-      temperature: 0.7,
-    }),
-  }));
+  // Each free model has its own daily allowance, so move to the next when one is used up.
+  const models = [...new Set([process.env.GROQ_MODEL || "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])];
+  let res: Response | undefined;
+  for (const model of models) {
+    res = await reach(`${base}/chat/completions`, () => ({
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: system }, ...turns],
+        response_format: { type: "json_object" },
+        ...(model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}),
+        max_completion_tokens: maxTokens,
+        temperature: 0.4,
+      }),
+    }));
+    // 400 here is the model failing to produce valid JSON; another one usually can.
+    if (res.ok || ![400, 413, 429, 500, 502, 503].includes(res.status)) break;
+    console.warn("ai model unavailable", model, res.status);
+  }
+  if (!res) throw new BuilderError(502, "The AI service didn't answer. Try again.");
   if (res.status === 429 || res.status === 413) throw new BuilderError(429, "The AI is busy (free limit reached). Wait a minute and try again.");
   if (!res.ok) throw new BuilderError(502, `The AI service answered ${res.status}. Try again.`);
   const payload = (await res.json()) as { choices?: { message?: { content?: string } }[] };
@@ -310,16 +328,23 @@ export async function runBuilder(
 ): Promise<BuilderResult> {
   const [site, pageList] = await Promise.all([call<Site>(caller, "/site"), call<{ items: PageInfo[] }>(caller, "/pages?limit=100")]);
   const current = pageList.items.find((page) => page.slug === pageSlug) ?? pageList.items.find((page) => page.slug === "") ?? pageList.items[0];
-  const detail = current ? await call<{ sections: Section[] }>(caller, `/pages/${current.id}`) : { sections: [] };
+  const load = (page: PageInfo) => call<{ sections: Section[] }>(caller, `/pages/${page.id}`);
+  const detail = current ? await load(current) : { sections: [] };
+  // One at a time: reading many pages at once ran the API out of database connections.
+  const others: { page: PageInfo; sections: Section[] }[] = [];
+  for (const page of pageList.items.filter((item) => item !== current).slice(0, 7)) others.push({ page, ...(await load(page)) });
+  const everySection = [...detail.sections, ...others.flatMap((other) => other.sections)];
 
   const ids = aliases();
   pageList.items.forEach((page, index) => ids.add(page.id, `p${index + 1}`));
   // Section codes come from the id, so they stay the same between messages and can't be guessed
   // by counting on from the last one.
-  detail.sections.forEach((section) => ids.add(section.id, `s-${section.id.slice(-5)}`));
+  everySection.forEach((section) => ids.add(section.id, `s-${section.id.slice(-5)}`));
   // Records, so the model can name one to publish or delete. A list the plan or role hides is just empty.
   const list = (path: string) => call<{ items: Item[] }>(caller, `${path}?limit=20`).then((r) => r.items, () => []);
-  const [services, faqs, posts] = await Promise.all([list("/services"), list("/faqs"), list("/posts")]);
+  const services = await list("/services");
+  const faqs = await list("/faqs");
+  const posts = await list("/posts");
   const records = new Map<string, { path: string; name: string }>();
   const listed = (items: Item[], prefix: string, path: string) =>
     items.map((item, index) => {
@@ -329,7 +354,7 @@ export async function runBuilder(
       return { id, name };
     });
   attachments.forEach((image, index) => ids.add(image.id, `img${index + 1}`));
-  const sections = new Map(detail.sections.map((section) => [section.id, section]));
+  const sections = new Map(everySection.map((section) => [section.id, section]));
   const order = detail.sections.map((section) => section.id);
 
   const snapshot = JSON.stringify(
@@ -346,6 +371,14 @@ export async function runBuilder(
         faqs: listed(faqs, "f", "/faqs"),
         posts: listed(posts, "b", "/posts"),
         // Hidden sections are listed without their content: enough to bring one back.
+        otherPages: others.map(({ page, sections }) => ({
+          id: `p${pageList.items.indexOf(page) + 1}`,
+          sections: sections.slice(0, 6).map((section) => ({
+            id: ids.short(section.id),
+            type: section.type,
+            ...(section.visible ? { data: JSON.parse(JSON.stringify(simplify(section.data), (_k, v: unknown) => (typeof v === "string" && v.length > 80 ? `${v.slice(0, 80)}…` : v))) as Json } : { visible: false }),
+          })),
+        })),
         sections: detail.sections.map((section) => ({
           id: ids.short(section.id),
           type: section.type,
@@ -359,7 +392,10 @@ export async function runBuilder(
   );
 
   const rebuild = WANTS_REBUILD.test(message);
-  const answer = await askModel(`${INSTRUCTIONS}\n${rebuild ? REBUILD_GUIDE : ""}SITE: ${snapshot}`, [...history, { role: "user", content: message }]);
+  const system = `${INSTRUCTIONS}\n${rebuild ? REBUILD_GUIDE : ""}SITE: ${snapshot}`;
+  const turns: ChatTurn[] = [...history, { role: "user", content: message }];
+  const maxTokens = rebuild ? 4500 : 1800;
+  const answer = await askModel(system, turns, maxTokens);
   const actions = answer.actions.filter((action) => allowed(action, message));
   const get = <T>(path: string) => call<T>(caller, path);
   const before = actions.length > 0 ? await readDraft(get) : null;
@@ -372,7 +408,10 @@ export async function runBuilder(
   const contactPageId = (pageList.items.find((page) => page.slug === "contact") ?? current)?.id;
 
   // One at a time: later actions can depend on earlier ones.
-  for (const action of actions) {
+  let queue = actions;
+  for (let round = 0; round < 2 && queue.length > 0; round++) {
+  const broken: { action: Json; error: string }[] = [];
+  for (const action of queue) {
     const sectionId = ids.real(action.sectionId);
     const section = sectionId ? sections.get(sectionId) : undefined;
     const data = isJson(action.data) ? (dropInvented(ids.swap(action.data, "real")) as Json) : {};
@@ -405,6 +444,12 @@ export async function runBuilder(
           const wantsPicture = action.imageId !== undefined || /image|photo|picture|upload/i.test(message);
           const mediaId = ids.real(action.imageId) ?? (wantsPicture ? attachments.at(-1)?.id : undefined);
           if (mediaId) first.image = { mediaId, alt: businessName || "Banner picture" };
+          if (isJson(action.button)) {
+            const { label: words, pageId, url } = action.button;
+            const target = typeof url === "string" ? { kind: "url", url } : { kind: "page", pageId: ids.real(pageId) ?? contactPageId };
+            const existing = isJson(first.cta) ? first.cta : undefined;
+            first.cta = { label: text(words, 40) || existing?.label || "Contact us", href: pageId || url || !existing ? target : existing.href };
+          }
           const variant = action.variant === "slider" || action.variant === "static" ? action.variant : ((hero?.data.variant as string | undefined) ?? "static");
           let slides = [first, ...old.slice(1)];
           if (variant === "slider") {
@@ -489,7 +534,17 @@ export async function runBuilder(
           if (pageList.items.some((page) => page.title.toLowerCase() === text(action.title, 80).toLowerCase())) {
             throw new BuilderError(409, "A page with that name already exists");
           }
-          await call(caller, "/pages", "POST", { title: action.title });
+          {
+            const page = await call<PageInfo>(caller, "/pages", "POST", { title: action.title });
+            ids.add(page.id, `p${pageList.items.push(page)}`);
+            for (const item of Array.isArray(action.sections) ? action.sections.filter(isJson).slice(0, 8) : []) {
+              const fields = isJson(item.data) ? (ids.swap(item.data, "real") as Json) : undefined;
+              await call(caller, `/pages/${page.id}/sections`, "POST", {
+                type: item.sectionType,
+                ...(fields ? { data: newSection(item.sectionType, fields, contactPageId) } : {}),
+              });
+            }
+          }
           break;
         case "set_theme": {
           label = "Changed colours or fonts";
@@ -500,7 +555,7 @@ export async function runBuilder(
         }
         case "set_contact": {
           label = "Updated contact details";
-          const picked = ["email", "phone", "address"].filter((key) => typeof action[key] === "string" && action[key]);
+          const picked = ["email", "phone", "whatsapp", "address"].filter((key) => typeof action[key] === "string" && action[key]);
           const contact = { ...(isJson(site.settings.contact) ? site.settings.contact : {}), ...Object.fromEntries(picked.map((key) => [key, action[key]])) };
           site.settings = { ...site.settings, contact };
           await call(caller, "/site", "PATCH", { settings: site.settings });
@@ -593,8 +648,22 @@ export async function runBuilder(
       }
       changes.push(label);
     } catch (error) {
+      broken.push({ action, error: error instanceof BuilderError ? error.message : "failed" });
       failed.push(`Not done (${label.charAt(0).toLowerCase()}${label.slice(1)}): ${error instanceof BuilderError ? error.message : "failed"}`);
     }
+  }
+
+  // Show the model its own mistakes once and let it correct them.
+  queue = [];
+  if (round === 0 && broken.length > 0) {
+    const retry = await askModel(
+      system,
+      [...turns, { role: "assistant", content: JSON.stringify({ actions: broken.map((item) => item.action) }).slice(0, 2500) }, { role: "user", content: `Those steps failed: ${broken.map((item) => item.error).join(" | ").slice(0, 500)}. Send corrected actions for the failed steps only.` }],
+      maxTokens,
+    ).catch(() => null);
+    queue = retry ? retry.actions.filter((action) => allowed(action, message)) : [];
+    if (queue.length > 0) failed.length = 0;
+  }
   }
 
   // The model writes its reply before anything runs, so correct it when that reply would mislead.

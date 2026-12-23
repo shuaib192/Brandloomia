@@ -33,13 +33,13 @@ Whole-page rebuilds, hiding records and restyling are accepted only when the mes
 
 ## Provider and privacy
 
-Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.
+Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default, falling back to `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` when one is used up. Failed steps are sent back to the model once to correct. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.
 
 Sent to Groq: the user's messages, page titles, the current page's section content, theme, contact details, attached file names, and the titles of services, FAQs and posts. This needs adding to the privacy policy and to TECH-STACK.md before launch.
 
 ## Limits
 
-- 20 messages per user per hour, held in memory: resets on restart and is per server. Move to Redis and plan limits before launch.
+- 30 messages per user per hour (`AI_HOURLY_LIMIT`), held in memory: resets on restart and is per server. Move to Redis and plan limits before launch.
 - The provider's free tier is small and shared by **all** users of one key. Check console.groq.com/settings/limits.
 
 ## Open

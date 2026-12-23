@@ -25,13 +25,14 @@ interface MenuItem {
 
 export async function readDraft(get: Get): Promise<Draft> {
   const list = (path: string) => get<{ items: Row[] }>(`${path}?limit=50`).then((r) => r.items, () => []);
-  const [site, pages, menus, ...records] = await Promise.all([
-    get<Record<string, unknown>>("/site"),
-    list("/pages"),
-    get<{ items: Draft["menus"] }>("/menus").then((r) => r.items, () => []),
-    ...RECORDS.map(list),
-  ]);
-  const detailed = await Promise.all(pages.slice(0, 12).map((page) => get<Row & { sections: Row[] }>(`/pages/${page.id}`)));
+  // One read at a time, to go easy on the API's database connections.
+  const site = await get<Record<string, unknown>>("/site");
+  const pages = await list("/pages");
+  const menus = await get<{ items: Draft["menus"] }>("/menus").then((r) => r.items, () => []);
+  const records: Row[][] = [];
+  for (const path of RECORDS) records.push(await list(path));
+  const detailed: Draft["pages"] = [];
+  for (const page of pages.slice(0, 12)) detailed.push(await get<Row & { sections: Row[] }>(`/pages/${page.id}`));
   return { site, pages: detailed, menus, records };
 }
 

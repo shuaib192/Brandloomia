@@ -2,7 +2,7 @@ import { BuilderError, runBuilder, signedInUser, type Attachment, type Caller, t
 
 // A per-user cap so one account can't spend the whole AI allowance. Held in memory: it resets on
 // restart and isn't shared between servers (AI-BUILDER.md#limits).
-const PER_HOUR = 20;
+const PER_HOUR = Number(process.env.AI_HOURLY_LIMIT) || 30;
 const used = new Map<string, number[]>();
 
 const fail = (status: number, message: string) => Response.json({ error: { code: "AI_BUILDER", message } }, { status });
