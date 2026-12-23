@@ -62,7 +62,7 @@ export function undoSteps(before: Draft, after: Draft): UndoStep[] {
         steps.push({ method: "PATCH", path: `/sections/${section.id}`, body: { data: was.data, visible: was.visible } });
       }
     }
-    const order = old.sections.map((item) => item.id);
+    const order = old.sections.map((item) => item.id).filter((id) => page.sections.some((item) => item.id === id));
     const now = page.sections.map((item) => item.id).filter((id) => order.includes(id));
     // Runs after the new sections are deleted, so the list is complete again.
     if (!same(order, now)) steps.push({ method: "PUT", path: `/pages/${page.id}/sections/order`, body: { ids: order } });

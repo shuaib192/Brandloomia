@@ -35,6 +35,10 @@ Whole-page rebuilds, hiding records and restyling are accepted only when the mes
 
 The chat is kept in the browser's local storage (last 30 messages, per user and business); it is not stored on the server, and old confirm buttons are dropped on reload. A new owner can fill a short form (business, what they sell, location, phone, hours), which is sent as one build request telling the model not to invent facts.
 
+## Full builds and find-and-replace
+
+"Build my website" asks the model only for words and colours; the pages are assembled in `ai-full-site.ts`, so none can be skipped. A rebuild may permanently delete the oldest already-hidden sections when a page nears its 40-section limit. `replace_text` changes a whole word or phrase across page text and titles. The header name comes from signup and has no edit endpoint yet.
+
 ## Provider and privacy
 
 Groq, OpenAI-compatible chat completions, `openai/gpt-oss-120b` by default, falling back to `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` when one is used up. Failed steps are sent back to the model once to correct. Server environment: `GROQ_API_KEY` (never sent to the browser), optional `GROQ_MODEL` and `GROQ_BASE_URL`.

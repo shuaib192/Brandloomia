@@ -1,6 +1,7 @@
 // Server only. Turns a chat message into changes to the site draft (docs/architecture/AI-BUILDER.md).
 // The model never touches the database: it proposes actions, and each one goes through the public
 // API with the signed-in user's own session, so permissions, plan limits and validation still apply.
+import { CONTENT_PROMPT, FULL_BUILD, replaceText, siteActions } from "@/lib/ai-full-site";
 import { readDraft, undoSteps, type UndoStep } from "@/lib/ai-undo";
 import { richTextToText, textToRichText } from "@/lib/rich-text";
 
@@ -152,9 +153,12 @@ Extra actions for this:
 {"type":"hide_item","id":"v1"}   (takes a service or FAQ off the site, kept in Content)
 `;
 
+const NAME_NOTE = (name: string) => `The name at the top and bottom of your site is still "${name}". It comes from signup and can't be changed here yet.`;
+
 const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
 Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
 Actions:
+{"type":"replace_text","from":"old words","to":"new words"}   (changes them on EVERY page; use it when a name or word is still showing anywhere, and never claim to have replaced something without it)
 {"type":"set_hero","variant":"static"|"slider","heading":"...","subheading":"...","imageId":"img1","button":{"label":"...","pageId":"p3"},"slides":[{"heading":"...","subheading":"..."}]}   (the big banner at the top; send only what changes; a slider needs "slides" with 1-3 EXTRA slides)
 {"type":"add_section","pageId":"p1","sectionType":"...","data":{...}}   (goes to the bottom; add "position" only to place it elsewhere, 0 = top)
 {"type":"update_section","sectionId":"s-1a2b3","data":{only the keys that change}}
@@ -246,7 +250,7 @@ function allowed(action: Json, message: string): boolean {
   return true;
 }
 
-async function askModel(system: string, turns: ChatTurn[], maxTokens: number): Promise<{ reply: string; actions: Json[] }> {
+async function askJson(system: string, turns: ChatTurn[], maxTokens: number): Promise<unknown> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new BuilderError(503, "The AI builder isn't set up yet. Add GROQ_API_KEY to the server's .env file and restart.");
   const base = (process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1").replace(/\/$/, "");
@@ -281,6 +285,11 @@ async function askModel(system: string, turns: ChatTurn[], maxTokens: number): P
   } catch {
     throw new BuilderError(502, "The AI sent an answer I couldn't read. Try saying it another way.");
   }
+  return answer;
+}
+
+async function askModel(system: string, turns: ChatTurn[], maxTokens: number): Promise<{ reply: string; actions: Json[] }> {
+  let answer = await askJson(system, turns, maxTokens);
   // Some answers come as a list: several {reply, actions} objects, or bare actions.
   if (Array.isArray(answer)) {
     const parts = answer.filter(isJson);
@@ -414,7 +423,21 @@ export async function runBuilder(
   const system = `${INSTRUCTIONS}\n${rebuild ? REBUILD_GUIDE : ""}SITE: ${snapshot}`;
   const turns: ChatTurn[] = [...history, { role: "user", content: message }];
   const maxTokens = rebuild ? 4500 : 1800;
-  const answer = await askModel(system, turns, maxTokens);
+  let answer: { reply: string; actions: Json[] };
+  let built = "";
+  if (FULL_BUILD.test(message)) {
+    const content = await askJson(`${CONTENT_PROMPT}\nUse the business name they give; if they give none it is "${businessName}".`, turns.slice(-3), 2500);
+    if (!isJson(content)) throw new BuilderError(502, "The AI sent an answer I couldn't read. Try again.");
+    const plan = siteActions(content, {
+      businessName,
+      pages: pageList.items.map((page, index) => ({ alias: `p${index + 1}`, slug: page.slug })),
+      oldItems: [...records.entries()].filter(([, record]) => !record.path.startsWith("/posts")).map(([alias]) => alias),
+    });
+    built = plan.name;
+    answer = { reply: `I built a new website for ${plan.name}. Check every page before you publish.`, actions: plan.actions };
+  } else {
+    answer = await askModel(system, turns, maxTokens);
+  }
   const actions = answer.actions.filter((action) => allowed(action, message));
   const get = <T>(path: string) => call<T>(caller, path);
   const before = actions.length > 0 ? await readDraft(get) : null;
@@ -499,6 +522,12 @@ export async function runBuilder(
           if (!target) throw new BuilderError(404, "I couldn't find that page");
           label = `Rebuilt the ${target.title} page`;
           const before = await call<{ sections: Section[] }>(caller, `/pages/${target.id}`);
+          // A page holds 40 sections and each rebuild leaves hidden ones behind, so clear the oldest to make room.
+          const incoming = Array.isArray(action.sections) ? Math.min(action.sections.length, 10) : 0;
+          const spare = before.sections.length + incoming - 40;
+          if (spare > 0) {
+            for (const old of before.sections.filter((item) => !item.visible).slice(0, spare)) await call(caller, `/sections/${old.id}`, "DELETE");
+          }
           let made = 0;
           let problem: unknown;
           for (const item of Array.isArray(action.sections) ? action.sections.filter(isJson).slice(0, 10) : []) {
@@ -519,6 +548,30 @@ export async function runBuilder(
           for (const old of before.sections.filter((item) => item.visible)) {
             await call(caller, `/sections/${old.id}`, "PATCH", { visible: false });
           }
+          break;
+        }
+        case "replace_text": {
+          const from = text(action.from, 80).trim();
+          const to = text(action.to, 80).trim();
+          if (from.length < 3 || !to) throw new BuilderError(400, "Tell me the old words and the new words");
+          let count = 0;
+          for (const item of everySection) {
+            const next = replaceText(item.data, from, to);
+            if (next.count === 0 || !item.visible) continue;
+            item.data = next.value as Json;
+            await call(caller, `/sections/${item.id}`, "PATCH", { data: item.data });
+            count += next.count;
+          }
+          for (const page of pageList.items) {
+            const next = replaceText(page.title, from, to);
+            if (next.count === 0) continue;
+            await call(caller, `/pages/${page.id}`, "PATCH", { title: next.value });
+            count += next.count;
+          }
+          // The header and footer show the account's business name, which has no edit endpoint yet.
+          if (businessName.toLowerCase() === from.toLowerCase()) failed.push(NAME_NOTE(businessName));
+          if (count === 0) throw new BuilderError(404, `I found no "${from}" in your page text`);
+          label = `Changed "${from}" to "${to}" in ${count} place${count === 1 ? "" : "s"}`;
           break;
         }
         case "hide_item": {
@@ -691,6 +744,12 @@ export async function runBuilder(
     if (queue.length > 0) failed.length = 0;
   }
   }
+
+  if (built && built.toLowerCase() !== businessName.toLowerCase()) failed.push(NAME_NOTE(businessName));
+
+  // A rebuild can retire dozens of old items; one line says it better.
+  const taken = changes.filter((change) => change.startsWith("Took "));
+  if (taken.length > 3) changes.splice(0, changes.length, ...changes.filter((change) => !taken.includes(change)), `Took ${taken.length} old services and questions off the site`);
 
   // The model writes its reply before anything runs, so correct it when that reply would mislead.
   const emptyClaim =
