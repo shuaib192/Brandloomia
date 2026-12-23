@@ -37,7 +37,7 @@ The chat is kept in the browser's local storage (last 30 messages, per user and 
 
 ## Full builds and find-and-replace
 
-"Build my website" asks the model only for words and colours; the pages are assembled in `ai-full-site.ts`, so none can be skipped. A rebuild may permanently delete the oldest already-hidden sections when a page nears its 40-section limit. `replace_text` changes a whole word or phrase across page text and titles. The header name comes from signup and has no edit endpoint yet.
+"Build my website" asks the model only for words and colours; the pages are assembled in `ai-full-site.ts`, so none can be skipped. A rebuild may permanently delete the oldest already-hidden sections when a page nears its 40-section limit. `replace_text` changes a whole word or phrase across page text and titles. The website name (`Site.settings.name`) is editable in the site editor and by chat; the signup name is only the default. The web address and account emails still use signup values.
 
 ## Provider and privacy
 

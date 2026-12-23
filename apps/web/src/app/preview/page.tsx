@@ -25,7 +25,7 @@ export default function PreviewPage() {
         const [preview, me] = await Promise.all([apiFetch<{ site: LiveSnapshot }>("/site/preview"), apiFetch<Me>("/auth/me")]);
         if (!active) return;
         const tenant = me.tenants.find((item) => item.id === me.activeTenantId) ?? me.tenants[0];
-        setData({ site: preview.site, brand: tenant?.name ?? "" });
+        setData({ site: preview.site, brand: preview.site.settings.name ?? tenant?.name ?? "" });
         setError(null);
       } catch (err) {
         if (active) setError(errorMessage(err));

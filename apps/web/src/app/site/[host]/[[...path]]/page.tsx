@@ -22,7 +22,7 @@ async function resolve(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { host, response, page, post } = await resolve(params);
-  const name = response.tenant.name;
+  const name = (response.state === "live" && response.site.settings.name) || response.tenant.name;
   if (response.state !== "live") return { title: { absolute: name }, robots: { index: false } };
   const seo = post?.seo ?? page?.seo;
   const title = seo?.title ?? (post?.title ?? (page?.slug ? `${page.title} · ${name}` : name));
@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Page({ params }: Props) {
   const { host, response, page, post } = await resolve(params);
-  const brand = response.tenant.name;
+  const brand = (response.state === "live" && response.site.settings.name) || response.tenant.name;
 
   if (response.state !== "live") {
     return (

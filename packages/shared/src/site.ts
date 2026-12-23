@@ -42,6 +42,8 @@ export type SiteTheme = z.infer<typeof SiteTheme>;
 /** Site.settings: details the contact section, footer and JSON-LD Organization read. */
 export const SiteSettings = z
   .object({
+    /** The name visitors see. Unset means the business name chosen at signup. */
+    name: z.string().trim().min(2).max(80).optional(),
     contact: z
       .object({
         email: z.email().max(254).optional(),

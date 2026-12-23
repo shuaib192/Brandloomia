@@ -153,11 +153,10 @@ Extra actions for this:
 {"type":"hide_item","id":"v1"}   (takes a service or FAQ off the site, kept in Content)
 `;
 
-const NAME_NOTE = (name: string) => `The name at the top and bottom of your site is still "${name}". It comes from signup and can't be changed here yet.`;
-
 const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
 Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
 Actions:
+{"type":"set_name","name":"..."}   (the website's name, shown at the top and bottom; use it whenever they give or correct their business name, plus replace_text for the old name in the page text)
 {"type":"replace_text","from":"old words","to":"new words"}   (changes them on EVERY page; use it when a name or word is still showing anywhere, and never claim to have replaced something without it)
 {"type":"set_hero","variant":"static"|"slider","heading":"...","subheading":"...","imageId":"img1","button":{"label":"...","pageId":"p3"},"slides":[{"heading":"...","subheading":"..."}]}   (the big banner at the top; send only what changes; a slider needs "slides" with 1-3 EXTRA slides)
 {"type":"add_section","pageId":"p1","sectionType":"...","data":{...}}   (goes to the bottom; add "position" only to place it elsewhere, 0 = top)
@@ -201,6 +200,9 @@ SITE.sections is the open page; SITE.otherPages lists the rest. You may update, 
 Opening hours go in an FAQ (add_faq), and on the contact section intro if there is one.
 Earlier turns are context: "it", "that one", "no, the other", "shorter again" or "undo that colour" refer to what was just discussed. If they correct you, fix that same thing.
 Never invent prices, opening hours, addresses, phone numbers or delivery promises.
+Show prices in the services section: put each price in that item's title or description, not in questions.
+When you can't tell what they want ("I don't like it", "change the last one", "do something"), send NO actions and ask ONE short question offering 2-3 concrete choices. When a short answer follows your question, act on it.
+If they want something shown that you have no facts for (prices, photos, addresses), ask for those facts; never add an empty section.
 Rules: use only ids listed in SITE. Sections are listed top to bottom; one added by an earlier message is already listed, so copy its id from SITE and never make one up. Never invent testimonials, reviews, team members, prices, awards, phone numbers or addresses; ask for them instead.
 You cannot manage payments, billing, staff, domains or passwords; say where in the dashboard to do it. For risky actions, tell the user to press the button to confirm; never say it is done. If the request is unclear, ask and send no actions.
 The user never sees ids: never mention or ask for one. Find what they mean from its type, position or wording ("the one you just added" at the bottom is the last section). Ask only if several really fit, and describe them in plain words.
@@ -277,6 +279,8 @@ async function askJson(system: string, turns: ChatTurn[], maxTokens: number): Pr
   }
   if (!res) throw new BuilderError(502, "The AI service didn't answer. Try again.");
   if (res.status === 429 || res.status === 413) throw new BuilderError(429, "The AI is busy (free limit reached). Wait a minute and try again.");
+  // Every model failed to produce an answer: usually the request was too vague to act on.
+  if (res.status === 400) throw new BuilderError(422, "I didn't get that. Which part should I change: the banner, the colours, the writing or the pictures?");
   if (!res.ok) throw new BuilderError(502, `The AI service answered ${res.status}. Try again.`);
   const payload = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   let answer: unknown;
@@ -289,7 +293,14 @@ async function askJson(system: string, turns: ChatTurn[], maxTokens: number): Pr
 }
 
 async function askModel(system: string, turns: ChatTurn[], maxTokens: number): Promise<{ reply: string; actions: Json[] }> {
-  let answer = await askJson(system, turns, maxTokens);
+  let answer: unknown;
+  try {
+    answer = await askJson(system, turns, maxTokens);
+  } catch (error) {
+    // A question back is part of the chat, not a failure.
+    if (error instanceof BuilderError && error.status === 422) return { reply: error.message, actions: [] };
+    throw error;
+  }
   // Some answers come as a list: several {reply, actions} objects, or bare actions.
   if (Array.isArray(answer)) {
     const parts = answer.filter(isJson);
@@ -346,6 +357,15 @@ function newSection(type: unknown, data: Json, contactPageId: string | undefined
   return next;
 }
 
+/** Requests with nothing to act on are answered with a question, without spending an AI call. */
+function needsMore(message: string): string | null {
+  if (/^\s*(please |abeg )?(change|edit|fix|do|update)( am| it| that| this| the last( one)?)?( one)?[.!?]*\s*$/i.test(message))
+    return "Sure. Which part, and what should it say or look like?";
+  if (/\bpric(e|es|ing)\b/i.test(message) && !/\d/.test(message) && !FULL_BUILD.test(message))
+    return "Happy to show your prices. What do you sell and how much is each? For example: Cake 5000, Small chops 2000.";
+  return null;
+}
+
 export async function runBuilder(
   caller: Caller,
   businessName: string,
@@ -354,6 +374,8 @@ export async function runBuilder(
   pageSlug: string,
   attachments: Attachment[],
 ): Promise<BuilderResult> {
+  const question = needsMore(message);
+  if (question) return { reply: question, memory: question, changes: [], failed: [], confirm: [], undo: [] };
   const [site, pageList] = await Promise.all([call<Site>(caller, "/site"), call<{ items: PageInfo[] }>(caller, "/pages?limit=100")]);
   const current = pageList.items.find((page) => page.slug === pageSlug) ?? pageList.items.find((page) => page.slug === "") ?? pageList.items[0];
   const load = (page: PageInfo) => call<{ sections: Section[] }>(caller, `/pages/${page.id}`);
@@ -363,6 +385,8 @@ export async function runBuilder(
   for (const page of pageList.items.filter((item) => item !== current).slice(0, 7)) others.push({ page, ...(await load(page)) });
   const everySection = [...detail.sections, ...others.flatMap((other) => other.sections)];
 
+  // What visitors see at the top of the site; the signup name is only the starting suggestion.
+  let siteName = typeof site.settings.name === "string" ? site.settings.name : businessName;
   const ids = aliases();
   pageList.items.forEach((page, index) => ids.add(page.id, `p${index + 1}`));
   // Section codes come from the id, so they stay the same between messages and can't be guessed
@@ -388,7 +412,7 @@ export async function runBuilder(
   const snapshot = JSON.stringify(
     ids.swap(
       {
-        business: businessName,
+        business: siteName,
         template: site.templateKey,
         theme: { ...site.theme, logo: undefined },
         contact: site.settings.contact,
@@ -424,16 +448,14 @@ export async function runBuilder(
   const turns: ChatTurn[] = [...history, { role: "user", content: message }];
   const maxTokens = rebuild ? 4500 : 1800;
   let answer: { reply: string; actions: Json[] };
-  let built = "";
   if (FULL_BUILD.test(message)) {
-    const content = await askJson(`${CONTENT_PROMPT}\nUse the business name they give; if they give none it is "${businessName}".`, turns.slice(-3), 2500);
+    const content = await askJson(`${CONTENT_PROMPT}\nUse the business name they give; if they give none it is "${siteName}".`, turns.slice(-3), 2500);
     if (!isJson(content)) throw new BuilderError(502, "The AI sent an answer I couldn't read. Try again.");
     const plan = siteActions(content, {
-      businessName,
+      businessName: siteName,
       pages: pageList.items.map((page, index) => ({ alias: `p${index + 1}`, slug: page.slug })),
       oldItems: [...records.entries()].filter(([, record]) => !record.path.startsWith("/posts")).map(([alias]) => alias),
     });
-    built = plan.name;
     answer = { reply: `I built a new website for ${plan.name}. Check every page before you publish.`, actions: plan.actions };
   } else {
     answer = await askModel(system, turns, maxTokens);
@@ -464,6 +486,15 @@ export async function runBuilder(
         case "add_section": {
           const pageId = ids.real(action.pageId) ?? current?.id;
           label = `Added a ${text(action.sectionType, 20)} section`;
+          // A second banner, contact, questions or button block is never what was meant.
+          const twin = detail.sections.find((item) => item.visible && item.type === action.sectionType && ["hero", "contact", "faq", "cta", "testimonials"].includes(item.type));
+          if (twin && pageId === current?.id) {
+            label = `Updated the ${twin.type} section`;
+            if (!isJson(action.data)) continue;
+            twin.data = mergeData(twin.data, data);
+            await call(caller, `/sections/${twin.id}`, "PATCH", { data: twin.data });
+            break;
+          }
           const created = await call<Section>(caller, `/pages/${pageId}/sections`, "POST", {
             type: action.sectionType,
             ...(isJson(action.data) || action.sectionType === "cta" ? { data: newSection(action.sectionType, data, contactPageId) } : {}),
@@ -550,6 +581,15 @@ export async function runBuilder(
           }
           break;
         }
+        case "set_name": {
+          const name = text(action.name, 80).trim();
+          if (name.length < 2) throw new BuilderError(400, "Tell me the name you want");
+          site.settings = { ...site.settings, name };
+          await call(caller, "/site", "PATCH", { settings: site.settings });
+          siteName = name;
+          label = `Named your website "${name}"`;
+          break;
+        }
         case "replace_text": {
           const from = text(action.from, 80).trim();
           const to = text(action.to, 80).trim();
@@ -568,8 +608,13 @@ export async function runBuilder(
             await call(caller, `/pages/${page.id}`, "PATCH", { title: next.value });
             count += next.count;
           }
-          // The header and footer show the account's business name, which has no edit endpoint yet.
-          if (businessName.toLowerCase() === from.toLowerCase()) failed.push(NAME_NOTE(businessName));
+          // The name in the header and footer is a setting, not page text.
+          if (siteName.toLowerCase() === from.toLowerCase()) {
+            site.settings = { ...site.settings, name: to };
+            await call(caller, "/site", "PATCH", { settings: site.settings });
+            siteName = to;
+            count++;
+          }
           if (count === 0) throw new BuilderError(404, `I found no "${from}" in your page text`);
           label = `Changed "${from}" to "${to}" in ${count} place${count === 1 ? "" : "s"}`;
           break;
@@ -641,13 +686,33 @@ export async function runBuilder(
           break;
         }
         case "add_service":
-          label = `Added the service "${text(action.name, 80)}"`;
-          await call(caller, "/services", "POST", { name: action.name, summary: text(action.summary, 300) || null });
+        {
+          const name = text(action.name, 80).trim();
+          const summary = text(action.summary, 300).trim();
+          label = `Added "${name}" to your services`;
+          // A page that lists its own items never shows saved service records, so add it to the list itself.
+          const block = detail.sections.find((item) => item.visible && item.type === "services" && item.data.source === "inline");
+          if (block) {
+            const items = Array.isArray(block.data.items) ? block.data.items.filter(isJson) : [];
+            const others = items.filter((item) => text(item.title, 80).toLowerCase() !== name.toLowerCase());
+            const at = items.findIndex((item) => text(item.title, 80).toLowerCase() === name.toLowerCase());
+            others.splice(at < 0 ? others.length : at, 0, { ...(at < 0 ? {} : items[at]), title: name, description: summary });
+            block.data = { ...block.data, items: others, limit: Math.min(Math.max(others.length, 6), 24) };
+            await call(caller, `/sections/${block.id}`, "PATCH", { data: block.data });
+          } else {
+            await call(caller, "/services", "POST", { name, summary: summary || null });
+          }
           break;
-        case "add_faq":
-          label = `Added the question "${text(action.question, 80)}"`;
-          await call(caller, "/faqs", "POST", { question: action.question, answer: textToRichText(text(action.answer, 2000)) });
+        }
+        case "add_faq": {
+          const asked = text(action.question, 300).trim().toLowerCase();
+          const same = faqs.find((item) => item.question?.trim().toLowerCase() === asked);
+          const body = { question: action.question, answer: textToRichText(text(action.answer, 2000)) };
+          label = `${same ? "Updated" : "Added"} the question "${text(action.question, 80)}"`;
+          if (same) await call(caller, `/faqs/${same.id}`, "PATCH", { ...body, isPublished: true });
+          else await call(caller, "/faqs", "POST", body);
           break;
+        }
         case "add_post":
           label = `Saved a draft post "${text(action.title, 80)}"`;
           await call(caller, "/posts", "POST", {
@@ -744,8 +809,6 @@ export async function runBuilder(
     if (queue.length > 0) failed.length = 0;
   }
   }
-
-  if (built && built.toLowerCase() !== businessName.toLowerCase()) failed.push(NAME_NOTE(businessName));
 
   // A rebuild can retire dozens of old items; one line says it better.
   const taken = changes.filter((change) => change.startsWith("Took "));

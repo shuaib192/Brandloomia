@@ -57,6 +57,7 @@ export function siteActions(content: Json, { businessName, pages, oldItems }: Ta
   return {
     name,
     actions: [
+      { type: "set_name", name },
       { type: "set_template", template: "storefront" },
       ...(primaryColor ? [{ type: "set_theme", primaryColor, ...(secondaryColor ? { secondaryColor } : {}) }] : []),
       ...(Object.keys(details).length ? [{ type: "set_contact", ...details }] : []),

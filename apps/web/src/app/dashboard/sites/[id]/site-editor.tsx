@@ -281,6 +281,10 @@ export function SiteEditor() {
     }));
   }
 
+  function patchName(value: string) {
+    touchDraft((current) => ({ ...current, settings: { ...current.settings, name: value || undefined } }));
+  }
+
   function patchSocial(key: keyof SiteSettings["socials"], value: string) {
     touchDraft((current) => ({
       ...current,
@@ -726,6 +730,17 @@ export function SiteEditor() {
                   </Field>
                 </div>
 
+                <div className="border-t border-white/[0.06] pt-4">
+                  <Field label="Website name">
+                    <input
+                      className={inputClass}
+                      value={draft.settings.name ?? ""}
+                      maxLength={80}
+                      onChange={(e) => patchName(e.target.value)}
+                      placeholder="Shown at the top and bottom of your site"
+                    />
+                  </Field>
+                </div>
                 <div className="space-y-3 border-t border-white/[0.06] pt-4">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-faint">Contact details</p>
                   <div className="grid grid-cols-2 gap-3">
@@ -1118,7 +1133,7 @@ export function SiteEditor() {
               <div className="max-h-[680px] overflow-y-auto">
                 <SitePreview
                   site={{ ...site, templateKey: draft.templateKey, theme: draft.theme, settings: draft.settings }}
-                  brandName={brandName}
+                  brandName={draft.settings.name ?? brandName}
                   pages={pages}
                   page={previewPage}
                 />
