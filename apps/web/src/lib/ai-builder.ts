@@ -133,8 +133,17 @@ function mergeData(before: Json, patch: Json): Json {
 }
 
 const INSTRUCTIONS = `You are the website builder assistant for a small business. Change the DRAFT website as the user asks.
-Answer with JSON only: {"reply": "one or two short sentences", "actions": [...]}.
+Answer with exactly one JSON object, never a list: {"reply": "one or two short sentences", "actions": [...]}.
+When the user tells you about their business, or asks to build, redo, redesign or remove the old content, be the designer: decide everything and do it all in one answer, without asking which sections to keep:
+- replace_page for the home page (hero, about, services with source "inline" and 3-6 items, cta, contact, faq) with vivid, specific copy for THIS business
+- AND one more replace_page for EACH other entry in SITE.pages (About: an about section; Contact: a contact section). You can't see those pages, so they still hold the old business's text unless you replace them.
+- set_template ("storefront" suits food and shops, "creative" suits portfolios) and set_theme with colours and fonts that fit the business.
+- hide_item for every old service and FAQ that doesn't fit, then add_faq for new ones.
+Leave testimonials and team out unless the user gave you real ones.
+If they give a business name that differs from SITE.business, use their name in the copy and say the header name is the one chosen at signup and can't be changed here yet.
 Actions:
+{"type":"replace_page","pageId":"p1","sections":[{"sectionType":"hero","data":{...}}, ...]}   (the page shows only these; old sections are hidden, not deleted)
+{"type":"hide_item","id":"v1"}   (takes a service or FAQ off the site, kept in Content)
 {"type":"add_section","pageId":"p1","sectionType":"...","data":{...}}   (goes to the bottom; add "position" only to place it elsewhere, 0 = top)
 {"type":"update_section","sectionId":"s-1a2b3","data":{only the keys that change}}
 {"type":"show_section","sectionId":"s-1a2b3","visible":false}
@@ -163,7 +172,7 @@ team, faq {heading, intro?, limit}; testimonials {heading, layout:"grid"|"carous
 portfolio {heading, intro?, limit}; blog-list {heading, limit}
 contact {heading, intro?, showForm, showDetails, mapQuery?}
 cta {heading, text?, button:Button}
-Pictures: only ids listed in SITE.images. Put one in data as "image":{"mediaId":"img1","alt":"what it shows"} on a hero slide, about, or a services item (services then needs source "inline").
+Pictures: only ids listed in SITE.images; if that list is empty, leave "image" out. Put one in data as "image":{"mediaId":"img1","alt":"what it shows"} on a hero slide, about, or a services item (services then needs source "inline").
 Button = {label, href:{"kind":"page","pageId":"p2"}} or {label, href:{"kind":"url","url":"https://… or mailto:… or tel:…"}}
 Fonts: Inter, DM Sans, Poppins, Montserrat, Open Sans, Lato, Playfair Display, Lora, Merriweather.
 Limits: headings 120 characters, short text 500, button labels 40.
@@ -188,11 +197,12 @@ async function askModel(system: string, turns: ChatTurn[]): Promise<{ reply: str
       messages: [{ role: "system", content: system }, ...turns],
       response_format: { type: "json_object" },
       reasoning_effort: "low",
-      max_completion_tokens: 2500,
-      temperature: 0.4,
+      // Room for a whole site at once, within the free tier's 8,000 tokens a minute.
+      max_completion_tokens: 4500,
+      temperature: 0.7,
     }),
   });
-  if (res.status === 429) throw new BuilderError(429, "The AI is busy (free limit reached). Wait a minute and try again.");
+  if (res.status === 429 || res.status === 413) throw new BuilderError(429, "The AI is busy (free limit reached). Wait a minute and try again.");
   if (!res.ok) throw new BuilderError(502, `The AI service answered ${res.status}. Try again.`);
   const payload = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   let answer: unknown;
@@ -201,17 +211,48 @@ async function askModel(system: string, turns: ChatTurn[]): Promise<{ reply: str
   } catch {
     throw new BuilderError(502, "The AI sent an answer I couldn't read. Try saying it another way.");
   }
+  // Some answers come as a list: several {reply, actions} objects, or bare actions.
+  if (Array.isArray(answer)) {
+    const parts = answer.filter(isJson);
+    answer = {
+      reply: parts.find((part) => part.reply)?.reply,
+      actions: parts.flatMap((part) => (Array.isArray(part.actions) ? part.actions : part.type ? [part] : [])),
+    };
+  }
   if (!isJson(answer)) throw new BuilderError(502, "The AI sent an answer I couldn't read. Try saying it another way.");
   return {
     reply: text(answer.reply, 600) || "Done.",
-    actions: Array.isArray(answer.actions) ? answer.actions.filter(isJson).slice(0, 12) : [],
+    actions: Array.isArray(answer.actions) ? answer.actions.filter(isJson).slice(0, 30) : [],
   };
 }
 
 type Item = { id: string; name?: string; question?: string; title?: string };
 
+/** The model sometimes invents a picture. A real one is a UUID by now, so drop anything else. */
+function dropInvented(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(dropInvented);
+  if (!isJson(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key, item]) => key !== "image" || (isJson(item) && /^[0-9a-f-]{36}$/i.test(String(item.mediaId))))
+      .map(([key, item]) => [key, dropInvented(item)]),
+  );
+}
+
+/** Fills in what the model tends to leave out, and turns plain text into rich text. */
+function newSection(type: unknown, data: Json, contactPageId: string | undefined): Json {
+  const next = dropInvented(data) as Json;
+  if (type === "cta") {
+    if (!isJson(next.button)) next.button = { label: "Contact us", href: { kind: "page", pageId: contactPageId } };
+    next.heading ??= "Ready to get started?";
+  }
+  if (typeof next.body === "string") next.body = textToRichText(next.body);
+  return next;
+}
+
 export async function runBuilder(
   caller: Caller,
+  businessName: string,
   message: string,
   history: ChatTurn[],
   pageSlug: string,
@@ -244,6 +285,7 @@ export async function runBuilder(
   const snapshot = JSON.stringify(
     ids.swap(
       {
+        business: businessName,
         theme: { ...site.theme, logo: undefined },
         contact: site.settings.contact,
         pages: pageList.items.map((page, index) => ({ id: `p${index + 1}`, title: page.title })),
@@ -252,7 +294,12 @@ export async function runBuilder(
         services: listed(services, "v", "/services"),
         faqs: listed(faqs, "f", "/faqs"),
         posts: listed(posts, "b", "/posts"),
-        sections: detail.sections.map((section) => ({ id: ids.short(section.id), type: section.type, visible: section.visible, data: simplify(section.data) })),
+        // Hidden sections are listed without their content: enough to bring one back.
+        sections: detail.sections.map((section) => ({
+          id: ids.short(section.id),
+          type: section.type,
+          ...(section.visible ? { data: simplify(section.data) } : { visible: false }),
+        })),
       },
       "short",
     ),
@@ -267,11 +314,13 @@ export async function runBuilder(
   const confirm: Confirmation[] = [];
   const ask = (label: string, method: Confirmation["method"], path: string) => confirm.push({ label, method, path });
 
+  const contactPageId = (pageList.items.find((page) => page.slug === "contact") ?? current)?.id;
+
   // One at a time: later actions can depend on earlier ones.
   for (const action of answer.actions) {
     const sectionId = ids.real(action.sectionId);
     const section = sectionId ? sections.get(sectionId) : undefined;
-    const data = isJson(action.data) ? (ids.swap(action.data, "real") as Json) : {};
+    const data = isJson(action.data) ? (dropInvented(ids.swap(action.data, "real")) as Json) : {};
     const position = typeof action.position === "number" && action.position >= 0 ? Math.trunc(action.position) : undefined;
     let label = String(action.type).replaceAll("_", " ");
     try {
@@ -279,21 +328,48 @@ export async function runBuilder(
         case "add_section": {
           const pageId = ids.real(action.pageId) ?? current?.id;
           label = `Added a ${text(action.sectionType, 20)} section`;
-          // The model sometimes leaves out the button a call to action must have.
-          if (action.sectionType === "cta" && !isJson(data.button)) {
-            const contact = pageList.items.find((page) => page.slug === "contact") ?? current;
-            data.button = { label: "Contact us", href: { kind: "page", pageId: contact?.id } };
-            data.heading ??= "Ready to get started?";
-            action.data = data;
-          }
           const created = await call<Section>(caller, `/pages/${pageId}/sections`, "POST", {
             type: action.sectionType,
-            ...(isJson(action.data) ? { data: typeof data.body === "string" ? { ...data, body: textToRichText(data.body) } : data } : {}),
+            ...(isJson(action.data) || action.sectionType === "cta" ? { data: newSection(action.sectionType, data, contactPageId) } : {}),
             ...(position === undefined ? {} : { position }),
           });
           // A later move must list every section on the page, including this one.
           if (pageId === current?.id) order.splice(position ?? order.length, 0, created.id);
           added.push(`${String(action.sectionType)} section s-${created.id.slice(-5)}`);
+          break;
+        }
+        case "replace_page": {
+          const target = pageList.items.find((page) => page.id === ids.real(action.pageId));
+          if (!target) throw new BuilderError(404, "I couldn't find that page");
+          label = `Rebuilt the ${target.title} page`;
+          const before = await call<{ sections: Section[] }>(caller, `/pages/${target.id}`);
+          let made = 0;
+          let problem: unknown;
+          for (const item of Array.isArray(action.sections) ? action.sections.filter(isJson).slice(0, 10) : []) {
+            const fields = isJson(item.data) ? (ids.swap(item.data, "real") as Json) : undefined;
+            try {
+              await call(caller, `/pages/${target.id}/sections`, "POST", {
+                type: item.sectionType,
+                ...(fields || item.sectionType === "cta" ? { data: newSection(item.sectionType, fields ?? {}, contactPageId) } : {}),
+              });
+              made++;
+            } catch (error) {
+              problem = error;
+              failed.push(`One ${text(item.sectionType, 20)} section on ${target.title} wasn't added: ${error instanceof BuilderError ? error.message : "failed"}`);
+            }
+          }
+          // The old page only goes away once there is something to put in its place.
+          if (made === 0) throw problem ?? new BuilderError(400, "No new sections were sent");
+          for (const old of before.sections.filter((item) => item.visible)) {
+            await call(caller, `/sections/${old.id}`, "PATCH", { visible: false });
+          }
+          break;
+        }
+        case "hide_item": {
+          const record = records.get(String(action.id));
+          if (!record) throw new BuilderError(404, "I couldn't find that item");
+          label = `Took "${record.name}" off the site`;
+          await call(caller, record.path, "PATCH", { isPublished: false });
           break;
         }
         case "update_section": {
@@ -441,8 +517,8 @@ export async function runBuilder(
   return { reply, changes, failed, confirm, memory };
 }
 
-/** Throws unless the cookie belongs to a signed-in user; returns their id. */
-export async function signedInUser(caller: Caller): Promise<string> {
-  const me = await call<{ user: { id: string } }>(caller, "/auth/me");
-  return me.user.id;
+/** Throws unless the cookie belongs to a signed-in user. */
+export async function signedInUser(caller: Caller): Promise<{ id: string; businessName: string }> {
+  const me = await call<{ user: { id: string }; activeTenantId: string | null; tenants: { id: string; name: string }[] }>(caller, "/auth/me");
+  return { id: me.user.id, businessName: me.tenants.find((tenant) => tenant.id === me.activeTenantId)?.name ?? "" };
 }

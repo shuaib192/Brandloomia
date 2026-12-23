@@ -15,7 +15,7 @@ A signed-in user describes a change in chat; the site draft changes and a previe
 
 ## What it can and cannot do
 
-Does straight away: add, edit, show/hide and reorder sections; add and rename pages; change the design template, menus, colours, fonts, contact details and social links; add services, FAQs, testimonials, team members and draft blog posts; place an attached picture on a section or set it as the logo.
+Does straight away: rebuild whole pages for a business (old sections are hidden, not deleted, and old services and FAQs unpublished); add, edit, show/hide and reorder sections; add and rename pages; change the design template, menus, colours, fonts, contact details and social links; add services, FAQs, testimonials, team members and draft blog posts; place an attached picture on a section or set it as the logo.
 
 Only after the user presses a confirm button: publish or unpublish the site, publish a post, delete a section, page, service, FAQ or post. The server returns the step and the browser calls the API itself; the model cannot run it.
 

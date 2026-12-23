@@ -35,11 +35,11 @@ export async function POST(request: Request) {
   if (!message || message.length > 1000) return fail(400, "Type a message of up to 1000 characters.");
 
   try {
-    const userId = await signedInUser(caller);
+    const { id: userId, businessName } = await signedInUser(caller);
     const recent = (used.get(userId) ?? []).filter((time) => Date.now() - time < 3_600_000);
     if (recent.length >= PER_HOUR) return fail(429, "You've used this hour's AI messages. Try again later.");
     used.set(userId, [...recent, Date.now()]);
-    return Response.json(await runBuilder(caller, message, turns(body?.history), typeof body?.page === "string" ? body.page : "", images(body?.images)));
+    return Response.json(await runBuilder(caller, businessName, message, turns(body?.history), typeof body?.page === "string" ? body.page : "", images(body?.images)));
   } catch (error) {
     if (error instanceof BuilderError) return fail(error.status, error.message);
     console.error("ai builder failed", error instanceof Error ? error.name : error);

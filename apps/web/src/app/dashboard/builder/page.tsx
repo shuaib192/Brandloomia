@@ -19,6 +19,7 @@ interface Message {
 }
 
 const suggestions = [
+  "My business sells food. Build me a beautiful website for it",
   "Rewrite my home page headline to sound warmer",
   "Change my main colour to deep green",
   "Add a FAQ section with three common questions",
